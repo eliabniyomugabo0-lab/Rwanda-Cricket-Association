@@ -1,0 +1,30 @@
+{
+  "name": "rca",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rwanda Cricket Association Management System (RCA) — integrated web and mobile management platform",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "dev:web": "npm run dev --workspace @rca/web",
+    "dev:mobile": "npm run dev --workspace @rca/mobile",
+    "build:web": "npm run build --workspace @rca/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:packages": "npm run test --workspace @rca/shared && npm run test --workspace @rca/validation",
+    "seed:users": "node scripts/create-demo-users.mjs"
+  },
+  "devDependencies": {
+    "@expo/cli": "^58.1.25",
+    "@supabase/cli-windows-x64": "^3.6.0",
+    "react-native": "^0.89.0",
+    "supabase": "^3.6.0",
+    "typescript": "^5.9.3"
+  }
+}

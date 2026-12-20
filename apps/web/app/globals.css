@@ -1,0 +1,93 @@
+@import 'tailwindcss';
+@import '@rca/design-tokens/css';
+
+/* Class-based dark mode: `dark:` utilities follow the `.dark` class on
+   <html> (set by the theme provider), not the OS media query alone. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Smooth theme switch — the global reduced-motion rule below still wins
+   for users who opt out of animation. */
+body {
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+/* ------------------------------------------------------------------ */
+/* Web app layer                                                       */
+/* ------------------------------------------------------------------ */
+
+@layer components {
+  /* Consistent focus ring for keyboard navigation (accessibility). */
+  .focus-ring {
+    @apply outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2;
+  }
+
+  /* Data-dense table styling used across every listing screen. */
+  .data-table {
+    @apply w-full text-sm;
+  }
+
+  .data-table thead th {
+    @apply border-b border-border bg-muted px-4 py-3 text-left font-medium text-muted-foreground;
+  }
+
+  .data-table tbody td {
+    @apply border-b border-border px-4 py-3 align-middle;
+  }
+
+  .data-table tbody tr:hover {
+    @apply bg-surface-raised;
+  }
+
+  /* Scrollable table container — keeps wide tables usable on small screens. */
+  .table-scroll {
+    @apply w-full overflow-x-auto;
+  }
+}
+
+/* Respect the user's motion preference (accessibility). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Readable line length for long descriptions. */
+.prose-rca p {
+  @apply leading-relaxed text-foreground/85;
+}
+
+/* Landing-page motion (the reduced-motion rule above still wins). */
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-marquee {
+  animation: marquee 32s linear infinite;
+}
+
+.animate-fade-up {
+  animation: fade-up 0.8s ease-out both;
+}

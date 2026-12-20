@@ -1,0 +1,61 @@
+# Supabase CLI configuration — local development & `db push`
+# Standard `supabase init` layout; regenerate with `supabase init` if the
+# CLI complains about the format after a version upgrade.
+
+# Link this repo to the RCA project with:
+#   supabase login
+#   supabase link --project-ref dobzgerjknypvdhotcgk
+project_id = "dobzgerjknypvdhotcgk"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.seed]
+enabled = false
+sql_paths = ["./seed.sql"]
+
+[studio]
+enabled = true
+port = 54323
+
+[local_smtp]
+enabled = true
+smtp_port = 54324
+pop3_port = 54325
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["https://localhost:3000"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+enable_signup = true
+
+[auth.email]
+enabled = true
+double_confirm_changes = true
+enable_confirmations = false
+
+[auth.external.email]
+enabled = false
+
+[realtime]
+enabled = true
+
+[analytics]
+enabled = false
+
+# ([experimental] rrpc_mode removed — not recognized by Supabase CLI v3)

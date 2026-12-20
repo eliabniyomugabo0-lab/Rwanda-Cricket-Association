@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "RCA Management",
+    "slug": "rca-management",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "rca",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "icon": "./assets/icon.png",
+    "splash": {
+      "backgroundColor": "#0f2140",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "rw.rca.management"
+    },
+    "android": {
+      "package": "rw.rca.management",
+      "adaptiveIcon": {
+        "backgroundColor": "#0f2140"
+      }
+    },
+    "plugins": ["expo-router", "expo-secure-store"],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

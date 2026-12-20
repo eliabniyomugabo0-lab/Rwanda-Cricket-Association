@@ -1,0 +1,298 @@
+'use server';
+
+/**
+ * Inventory management server actions (FR-05).
+ *
+ * Stock safety rules enforced here (and again by the database):
+ *  - quantity may only move through an `inventory_transactions` row, so item
+ *    updates never touch `quantity`;
+ *  - approved transactions are immutable — corrections are new transactions;
+ *  - `adjustment` and `disposal` always enter the approval queue.
+ *
+ * Return type is a discriminated `ActionResult` so forms can render
+ * alert banners and field-level errors without parsing exceptions.
+ */
+
+import { revalidatePath } from 'next/cache';
+import { requiresApprovalByDefault, wouldGoNegative } from '@rca/shared';
+import { requirePermission } from '@/lib/auth';
+import { createClient } from '@/lib/supabase/server';
+import type { ZodType } from 'zod';
+import {
+  approveTransactionSchema,
+  createItemSchema,
+  createTransactionSchema,
+  updateItemSchema,
+  zodErrorDetails,
+} from '@rca/validation';
+
+export interface ActionResult {
+  ok: boolean;
+  error?: { message: string; details?: Record<string, string[]> };
+  data?: { id?: string };
+}
+
+const fail = (message: string, details?: Record<string, string[]>): ActionResult => ({
+  ok: false,
+  error: { message, ...(details ? { details } : {}) },
+});
+
+const succeed = (id?: string): ActionResult => ({ ok: true, data: id ? { id } : {} });
+
+/** Validate untrusted input; returns field-level details on failure. */
+function validate<T>(
+  schema: ZodType<T>,
+  input: unknown,
+): { ok: true; value: T } | { ok: false; result: ActionResult } {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      result: fail('Please correct the highlighted fields.', zodErrorDetails(parsed.error)),
+    };
+  }
+  return { ok: true, value: parsed.data };
+}
+
+/** Convert a thrown AppError into a failed result without leaking internals. */
+function toFailure(error: unknown, fallback: string): ActionResult {
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = String((error as { message: unknown }).message);
+    if (message) return fail(message);
+  }
+  return fail(fallback);
+}
+
+/** Create an inventory item. */
+export async function createItemAction(input: unknown): Promise<ActionResult> {
+  try {
+    await requirePermission('inventory.manage');
+
+    const parsed = validate(createItemSchema, input);
+    if (!parsed.ok) return parsed.result;
+    const values = parsed.value;
+
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from('inventory_items')
+      .insert({
+        name: values.name,
+        code: values.code,
+        category_id: values.categoryId || null,
+        // The quantity guard trigger only fires on UPDATE: creation seeds the
+        // starting balance, every later movement must be a transaction row.
+        quantity: values.quantity,
+        unit: values.unit,
+        minimum_stock: values.minimumStock,
+        condition: values.condition,
+        location: values.location || null,
+        notes: values.notes || null,
+      })
+      .select('id')
+      .single();
+
+    if (error) {
+      if (error.code === '23505') {
+        return fail('An item with that code already exists.', {
+          code: ['This item code is already in use.'],
+        });
+      }
+      return fail(error.message || 'Could not create the item.');
+    }
+
+    revalidatePath('/inventory');
+    return succeed(data?.id);
+  } catch (error) {
+    return toFailure(error, 'Could not create the inventory item. Please try again.');
+  }
+}
+
+/** Update an item's descriptive fields. Quantity is never writable here. */
+export async function updateItemAction(itemId: string, input: unknown): Promise<ActionResult> {
+  try {
+    await requirePermission('inventory.manage');
+
+    const parsed = validate(updateItemSchema, input);
+    if (!parsed.ok) return parsed.result;
+    const values = parsed.value;
+
+    const payload: Record<string, unknown> = {};
+    if (values.name !== undefined) payload.name = values.name;
+    if (values.code !== undefined) payload.code = values.code;
+    if (values.categoryId !== undefined) payload.category_id = values.categoryId || null;
+    if (values.unit !== undefined) payload.unit = values.unit;
+    if (values.minimumStock !== undefined) payload.minimum_stock = values.minimumStock;
+    if (values.condition !== undefined) payload.condition = values.condition;
+    if (values.location !== undefined) payload.location = values.location || null;
+    if (values.notes !== undefined) payload.notes = values.notes || null;
+    if (values.isActive !== undefined) payload.is_active = values.isActive;
+
+    // `quantity` is deliberately absent — the database rejects direct stock
+    // edits; record a movement instead.
+    if (Object.keys(payload).length === 0) return succeed(itemId);
+
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from('inventory_items')
+      .update(payload)
+      .eq('id', itemId)
+      .select('id')
+      .single();
+
+    if (error) {
+      if (error.code === 'PGRST116') return fail('That inventory item no longer exists.');
+      if (error.code === '23505') {
+        return fail('An item with that code already exists.', {
+          code: ['This item code is already in use.'],
+        });
+      }
+      return fail(error.message || 'Could not update the item.');
+    }
+
+    revalidatePath('/inventory');
+    revalidatePath(`/inventory/${itemId}`);
+    return succeed(data?.id);
+  } catch (error) {
+    return toFailure(error, 'Could not update the inventory item.');
+  }
+}
+
+/**
+ * Record a stock movement.
+ *
+ * The schema already rejects an issuance without a recipient and an
+ * adjustment without notes; this action adds the stock pre-flight so an
+ * over-issue is reported immediately instead of after the database rejects
+ * the insert.
+ */
+export async function createTransactionAction(input: unknown): Promise<ActionResult> {
+  try {
+    const session = await requirePermission('inventory.transaction');
+
+    const parsed = validate(createTransactionSchema, input);
+    if (!parsed.ok) return parsed.result;
+    const values = parsed.value;
+
+    const supabase = await createClient();
+
+    const { data: item, error: itemError } = await supabase
+      .from('inventory_items')
+      .select('id, name, quantity, unit, condition')
+      .eq('id', values.itemId)
+      .maybeSingle();
+
+    if (itemError) return fail(itemError.message);
+    if (!item) return fail('That inventory item no longer exists.');
+
+    if (wouldGoNegative(item.quantity, values.type, values.quantity)) {
+      return fail(
+        `Insufficient stock for ${item.name}: ${item.quantity} ${item.unit} available, ` +
+          `${values.quantity} requested.`,
+      );
+    }
+
+    // Adjustments and disposals always need a second pair of eyes, whatever
+    // the checkbox claimed (rule documented in @rca/validation).
+    const needsApproval =
+      values.requiresApproval || requiresApprovalByDefault(values.type);
+    const status = needsApproval ? 'pending' : 'approved';
+
+    // `inventory_transactions` has no recipient column, so the resolved
+    // member is appended to the notes trail to keep issuances traceable.
+    let notes = values.notes || null;
+    if (values.type === 'issuance' && values.recipientId) {
+      const { data: recipient } = await supabase
+        .from('profiles')
+        .select('first_name, last_name, email')
+        .eq('id', values.recipientId)
+        .maybeSingle();
+
+      const described = recipient
+        ? `${recipient.first_name} ${recipient.last_name} <${recipient.email}>`
+        : values.recipientId;
+      notes = notes ? `${notes}\nIssued to: ${described}` : `Issued to: ${described}`;
+    }
+
+    const { error } = await supabase.from('inventory_transactions').insert({
+      item_id: values.itemId,
+      type: values.type,
+      quantity: values.quantity,
+      // Captured server-side so history reflects the item as it was, not as
+      // the form guessed it to be.
+      condition_before: item.condition,
+      condition_after: values.conditionAfter ?? null,
+      status,
+      reference: values.reference || null,
+      notes,
+      performed_by: session.id,
+    });
+
+    if (error) return fail(error.message || 'Could not record the movement.');
+
+    revalidatePath('/inventory');
+    revalidatePath(`/inventory/${values.itemId}`);
+    return succeed();
+  } catch (error) {
+    return toFailure(error, 'Could not record the stock movement. Please try again.');
+  }
+}
+
+/** Approve or reject a pending transaction (FR-05 approval queue). */
+export async function approveTransactionAction(
+  transactionId: string,
+  input: unknown,
+): Promise<ActionResult> {
+  try {
+    const session = await requirePermission('inventory.approve');
+
+    const parsed = validate(approveTransactionSchema, input);
+    if (!parsed.ok) return parsed.result;
+    const { decision, notes } = parsed.value;
+
+    const supabase = await createClient();
+
+    const { data: transaction, error: readError } = await supabase
+      .from('inventory_transactions')
+      .select('id, status, item_id, notes')
+      .eq('id', transactionId)
+      .maybeSingle();
+
+    if (readError) return fail(readError.message);
+    if (!transaction) return fail('That transaction no longer exists.');
+    if (transaction.status !== 'pending') {
+      return fail('This transaction has already been decided.');
+    }
+
+    const payload: Record<string, unknown> = {
+      status: decision === 'approve' ? 'approved' : 'rejected',
+    };
+    if (decision === 'approve') payload.approved_by = session.id;
+
+    const review = notes?.trim();
+    if (review) {
+      payload.notes = transaction.notes
+        ? `${transaction.notes}\nReview: ${review}`
+        : `Review: ${review}`;
+    }
+
+    // The pending guard is repeated as a filter: two approvers must never
+    // race the same row (the second read then sees a decided transaction).
+    const { data, error } = await supabase
+      .from('inventory_transactions')
+      .update(payload)
+      .eq('id', transactionId)
+      .eq('status', 'pending')
+      .select('id');
+
+    if (error) return fail(error.message || 'Could not save the decision.');
+    if (!data || data.length === 0) {
+      return fail('This transaction has already been decided.');
+    }
+
+    revalidatePath('/inventory');
+    revalidatePath(`/inventory/${transaction.item_id}`);
+    return succeed(transaction.id);
+  } catch (error) {
+    return toFailure(error, 'Could not decide the transaction. Please try again.');
+  }
+}

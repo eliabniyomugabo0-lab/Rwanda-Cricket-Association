@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RCA Management System — Steps to Run &amp; Full Guide</title>
+<style>
+  :root {
+    --navy-900: #0F2140;
+    --navy-800: #16305C;
+    --navy-700: #1E4179;
+    --green-600: #24784C;
+    --green-500: #339460;
+    --green-100: #DCF1E3;
+    --grey-0: #FFFFFF;
+    --grey-50: #F7F8FA;
+    --grey-100: #EEF1F5;
+    --grey-200: #DFE4EC;
+    --grey-500: #6B7688;
+    --grey-900: #1B2430;
+    --danger-fg: #B42318;
+    --danger-bg: #FEF3F2;
+    --warning-fg: #B54708;
+    --warning-bg: #FFFAEB;
+    --info-fg: #175CD3;
+    --info-bg: #EFF8FF;
+    --radius: 10px;
+    --mono: "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    color: var(--grey-900);
+    background: var(--grey-50);
+    line-height: 1.6;
+  }
+  a { color: var(--navy-700); }
+  /* ---------- layout ---------- */
+  .hero {
+    background: linear-gradient(135deg, var(--navy-900) 0%, var(--navy-800) 60%, var(--navy-700) 100%);
+    color: #fff;
+    padding: 48px 24px 40px;
+    text-align: center;
+  }
+  .hero h1 { margin: 0 0 6px; font-size: 2.1rem; letter-spacing: -0.5px; }
+  .hero .tagline { color: #9FD8B8; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; font-size: 0.8rem; }
+  .hero p { max-width: 760px; margin: 12px auto 0; color: #C9D6EA; }
+  .badges { margin-top: 18px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .badge {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.25);
+    padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; color: #E7EEF9;
+  }
+  .wrap { display: flex; max-width: 1200px; margin: 0 auto; gap: 0; }
+  /* ---------- sidebar ---------- */
+  nav.toc {
+    width: 250px; flex: 0 0 250px; position: sticky; top: 0; align-self: flex-start;
+    height: 100vh; overflow-y: auto; padding: 24px 12px 24px 20px;
+    background: var(--grey-0); border-right: 1px solid var(--grey-200);
+    font-size: 0.85rem;
+  }
+  nav.toc .toc-title { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1.5px; color: var(--grey-500); margin: 14px 8px 6px; font-weight: 700; }
+  nav.toc a { display: block; padding: 5px 8px; border-radius: 6px; text-decoration: none; color: var(--grey-900); }
+  nav.toc a:hover { background: var(--grey-100); color: var(--navy-700); }
+  nav.toc a.sub { padding-left: 20px; color: var(--grey-500); font-size: 0.8rem; }
+  /* ---------- main ---------- */
+  main { flex: 1; min-width: 0; padding: 32px 40px 80px; background: var(--grey-0); }
+  section { margin-bottom: 44px; }
+  h2 {
+    font-size: 1.45rem; color: var(--navy-900); margin: 0 0 4px;
+    padding-bottom: 8px; border-bottom: 2px solid var(--grey-100);
+  }
+  h2 .num { color: var(--green-500); margin-right: 8px; }
+  h3 { font-size: 1.05rem; color: var(--navy-800); margin: 26px 0 8px; }
+  h4 { font-size: 0.95rem; margin: 18px 0 6px; color: var(--navy-700); }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  code { font-family: var(--mono); font-size: 0.85em; background: var(--grey-100); padding: 1px 6px; border-radius: 4px; }
+  pre {
+    background: var(--navy-900); color: #E6EDF7; padding: 14px 16px; border-radius: var(--radius);
+    overflow-x: auto; font-family: var(--mono); font-size: 0.82rem; line-height: 1.55; margin: 10px 0;
+  }
+  pre code { background: none; padding: 0; color: inherit; }
+  table {
+    width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.87rem;
+    background: var(--grey-0); border: 1px solid var(--grey-200); border-radius: var(--radius); overflow: hidden;
+  }
+  th {
+    background: var(--navy-900); color: #fff; text-align: left; padding: 9px 12px;
+    font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.6px;
+  }
+  td { padding: 9px 12px; border-top: 1px solid var(--grey-100); vertical-align: top; }
+  tr:nth-child(even) td { background: var(--grey-50); }
+  /* ---------- callouts ---------- */
+  .callout { border-radius: var(--radius); padding: 12px 16px; margin: 14px 0; font-size: 0.9rem; border: 1px solid; }
+  .callout.info    { background: var(--info-bg);    border-color: #B2DDFF; color: var(--info-fg); }
+  .callout.warn    { background: var(--warning-bg); border-color: #FEDF89; color: var(--warning-fg); }
+  .callout.danger  { background: var(--danger-bg);  border-color: #FECDCA; color: var(--danger-fg); }
+  .callout.success { background: var(--green-100);  border-color: #A6F4C5; color: var(--green-600); }
+  .callout strong { display: block; margin-bottom: 2px; }
+  /* ---------- step cards ---------- */
+  .step {
+    border: 1px solid var(--grey-200); border-radius: var(--radius);
+    margin: 16px 0; overflow: hidden; background: var(--grey-0);
+  }
+  .step-head {
+    background: var(--grey-50); border-bottom: 1px solid var(--grey-200);
+    padding: 10px 16px; display: flex; align-items: center; gap: 12px; font-weight: 700; color: var(--navy-900);
+  }
+  .step-num {
+    background: var(--green-500); color: #fff; width: 26px; height: 26px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; flex: 0 0 26px;
+  }
+  .step-body { padding: 12px 16px 14px; }
+  .step-body p:first-child { margin-top: 0; }
+  .step-body p:last-child { margin-bottom: 0; }
+  /* ---------- misc ---------- */
+  .tree { color: #D7E3F5; }
+  .kbd {
+    font-family: var(--mono); font-size: 0.8em; background: var(--grey-0);
+    border: 1px solid var(--grey-200); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px;
+  }
+  footer {
+    background: var(--navy-900); color: #9FB2CF; text-align: center;
+    padding: 22px 16px; font-size: 0.82rem;
+  }
+  footer a { color: #9FD8B8; }
+  @media (max-width: 900px) {
+    nav.toc { display: none; }
+    main { padding: 24px 16px 60px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="tagline">Manage · Organise · Grow</div>
+  <h1>RCA Management System — Steps to Run</h1>
+  <p>The complete, end-to-end guide for setting up, running, using and deploying the
+     Rwanda Cricket Association management platform (web dashboard + mobile app + Supabase backend).</p>
+  <div class="badges">
+    <span class="badge">Version 0.1.0</span>
+    <span class="badge">Next.js 16 · Expo 58 · Supabase</span>
+    <span class="badge">TypeScript strict</span>
+    <span class="badge">Row Level Security</span>
+    <span class="badge">npm workspaces monorepo</span>
+  </div>
+</header>
+
+<div class="wrap">
+
+<nav class="toc">
+  <div class="toc-title">Getting started</div>
+  <a href="#overview">1. What this system is</a>
+  <a href="#stack">2. Tech stack</a>
+  <a href="#layout">3. Repository layout</a>
+  <a href="#prereqs">4. Prerequisites</a>
+  <a href="#setup">5. First-time setup</a>
+  <a href="#run">6. Running the system</a>
+  <a href="#theme">7. Theme — Jarvis darkness</a>
+  <a href="#accounts">8. Demo accounts</a>
+  <div class="toc-title">Using it</div>
+  <a href="#roles">9. Roles &amp; permissions</a>
+  <a href="#modules">10. Module guide</a>
+  <a href="#rules">11. Business rules</a>
+  <div class="toc-title">Quality &amp; ops</div>
+  <a href="#testing">12. Testing &amp; checks</a>
+  <a href="#deploy">13. Deployment</a>
+  <a href="#troubleshoot">14. Troubleshooting</a>
+  <a href="#docs">15. Documentation map</a>
+</nav>
+
+<main>
+
+<!-- ============================================================ -->
+<section id="overview">
+  <h2><span class="num">1</span>What this system is</h2>
+  <p>
+    An integrated web + mobile management platform for the <strong>Rwanda Cricket Association</strong>.
+    It covers the association's day-to-day operations: staff, departments, tasks, inventory,
+    facilities, maintenance, events, announcements, notifications, reporting and audit —
+    with one shared database where <strong>every business rule is enforced on the server</strong>
+    (PostgreSQL triggers + Row Level Security), never only in the UI.
+  </p>
+  <table>
+    <tr><th>Area</th><th>What you can do</th><th>Spec</th></tr>
+    <tr><td>Authentication</td><td>Email/password sign-in, password recovery, account activation &amp; deactivation, session protection</td><td>FR-01</td></tr>
+    <tr><td>Staff</td><td>Directory, profiles, roles, employment status, invitations</td><td>FR-02</td></tr>
+    <tr><td>Departments</td><td>Departments, heads, membership history, department tasks</td><td>FR-03</td></tr>
+    <tr><td>Tasks</td><td>Full state machine (<code>draft → assigned → … → completed</code>), assignments, comments, submissions, review</td><td>FR-04</td></tr>
+    <tr><td>Inventory</td><td>Stock levels, categories, minimum stock, transactions with approval workflow</td><td>FR-05</td></tr>
+    <tr><td>Facilities &amp; Maintenance</td><td>Facility register, condition, maintenance reporting and resolution</td><td>FR-06</td></tr>
+    <tr><td>Events &amp; Announcements</td><td>Event calendar, targeted announcements</td><td>FR-07</td></tr>
+    <tr><td>Notifications</td><td>In-app inbox, read/unread, deep links</td><td>FR-07</td></tr>
+    <tr><td>Reporting</td><td>Dashboard metrics, CSV export of any report module</td><td>FR-08</td></tr>
+    <tr><td>Audit &amp; Settings</td><td>Activity log, organisation settings, profile &amp; password management</td><td>FR-08</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="stack">
+  <h2><span class="num">2</span>Tech stack</h2>
+  <table>
+    <tr><th>Layer</th><th>Technology</th></tr>
+    <tr><td>Web dashboard</td><td>Next.js 16 (App Router, Server Components, Server Actions) · Tailwind CSS 4 · hand-rolled shadcn-style UI primitives · lucide-react icons</td></tr>
+    <tr><td>Mobile app</td><td>Expo SDK 58 · Expo Router · React Native Paper · TanStack Query · @expo/vector-icons</td></tr>
+    <tr><td>Backend</td><td>Supabase — PostgreSQL 15, Auth, Storage, Realtime, PostgREST</td></tr>
+    <tr><td>Shared code</td><td><code>@rca/types</code> · <code>@rca/validation</code> (Zod) · <code>@rca/shared</code> (RBAC, formatters, errors) · <code>@rca/config</code> · <code>@rca/design-tokens</code></td></tr>
+    <tr><td>Forms &amp; data</td><td>React Hook Form + <code>@hookform/resolvers</code> (web) · Zod schemas from <code>@rca/validation</code> (both apps)</td></tr>
+    <tr><td>Quality</td><td>TypeScript strict · Jest 30 (shared packages + mobile) · Playwright (planned, see testing.md)</td></tr>
+  </table>
+  <div class="callout info">
+    <strong>One source of truth</strong>
+    TypeScript unions in <code>packages/types/src/enums.ts</code> mirror the PostgreSQL <code>CHECK</code>
+    constraints in <code>supabase/migrations</code> exactly. Add a value in both places or the build
+    (and the database) will tell you.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="layout">
+  <h2><span class="num">3</span>Repository layout</h2>
+<pre class="tree">RCA/
+├── apps/
+│   ├── web/                  # Next.js dashboard (port 3000)
+│   │   ├── app/              # Routes: (auth) login, (authed) features, api/export
+│   │   ├── components/       # UI primitives, layout, feature components
+│   │   └── lib/              # auth, api envelope, supabase clients
+│   └── mobile/               # Expo app (iOS/Android)
+│       ├── app/              # (auth) login screens, (app) feature screens
+│       └── lib/              # auth context, supabase client, theme
+├── packages/
+│   ├── types/                # Domain types + canonical enums
+│   ├── validation/           # Zod schemas (shared by web &amp; mobile)
+│   ├── shared/               # RBAC, task rules, formatters, AppError
+│   ├── config/               # App-level constants
+│   └── design-tokens/        # Colours, spacing, typography (Tailwind + Paper)
+├── supabase/
+│   ├── migrations/           # 00001 schema → 00002 RBAC/seed → 00003 RLS
+│   ├── functions/            # Reserved for Edge Functions (none in v1)
+│   ├── seed.sql              # DEMO data only — never in production
+│   └── config.toml           # Supabase CLI (local dev / db push)
+├── docs/                     # architecture, database, api, testing, deployment, decisions
+├── scripts/                  # utility scripts (e.g. icon generator)
+└── stepsForRun.html          # ← this file
+</pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="prereqs">
+  <h2><span class="num">4</span>Prerequisites</h2>
+  <table>
+    <tr><th>Tool</th><th>Version</th><th>Why</th></tr>
+    <tr><td>Node.js</td><td><strong>≥ 20.11</strong> (tested on 24.x)</td><td>Enforced by <code>engines</code> in the root <code>package.json</code></td></tr>
+    <tr><td>npm</td><td>ships with Node</td><td>Workspace manager (npm workspaces — no pnpm/yarn needed)</td></tr>
+    <tr><td>Supabase</td><td>Hosted project <em>or</em> CLI + local stack</td><td>Database, Auth, Storage</td></tr>
+    <tr><td>Supabase CLI</td><td>latest (optional but recommended)</td><td><code>supabase link</code> / <code>supabase db push</code> for migrations</td></tr>
+    <tr><td>Expo Go</td><td>SDK 58 build</td><td>Running the mobile app on a device, <em>or</em> an Android emulator / iOS simulator</td></tr>
+    <tr><td>Git</td><td>any</td><td>Source control</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="setup">
+  <h2><span class="num">5</span>First-time setup</h2>
+  <p>Follow these steps <strong>in order</strong> on a fresh machine.</p>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">1</span> Install dependencies</div>
+    <div class="step-body">
+      <pre><code>git clone &lt;repository-url&gt; RCA
+cd RCA
+npm install</code></pre>
+      <p>This installs every workspace (<code>apps/web</code>, <code>apps/mobile</code>, <code>packages/*</code>)
+         from the single root lockfile. Expect ~1,100 packages.</p>
+      <div class="callout warn">
+        <strong>If npm prints “invalid or damaged lockfile”</strong>
+        Delete <code>package-lock.json</code> and all <code>node_modules</code> folders, then run
+        <code>npm install</code> again. A damaged lockfile installs silently-broken trees
+        (missing packages, missing type definitions) that cause confusing errors later.
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">2</span> Create the web environment file</div>
+    <div class="step-body">
+      <p>Copy the template. For the RCA Supabase project the URL and publishable
+         key are <strong>already filled in</strong> (see the table) — for any other
+         project, take the values from Project Settings → API:</p>
+      <pre><code>copy .env.example apps\web\.env.local</code></pre>
+      <table>
+        <tr><th>Variable</th><th>Where the value comes from</th></tr>
+        <tr><td><code>NEXT_PUBLIC_SUPABASE_URL</code></td><td><code>https://dobzgerjknypvdhotcgk.supabase.co</code></td></tr>
+        <tr><td><code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code></td><td><code>sb_publishable_lK_L_lfAD4KxLNJor8Bvrg_KJnEpUGF</code> (publishable by design — RLS enforces access)</td></tr>
+        <tr><td><code>SUPABASE_SERVICE_ROLE_KEY</code></td><td>Supabase → API → <strong>secret</strong> service-role key — <strong>server only, never in client code</strong></td></tr>
+        <tr><td><code>NEXT_PUBLIC_APP_URL</code></td><td><code>http://localhost:3000</code> locally</td></tr>
+      </table>
+      <p><strong>Required packages:</strong> <code>apps/web</code> already depends on
+         <code>@supabase/supabase-js</code> and <code>@supabase/ssr</code> — a root
+         <code>npm install</code> is enough. On a fresh checkout without them,
+         <code>npm install @supabase/supabase-js @supabase/ssr --workspace @rca/web</code> adds both.</p>
+      <p><strong>Client helpers (already in the repo):</strong> the standard
+         <code>utils/supabase/{client,server,middleware}.ts</code> trio lives at
+         <code>apps/web/lib/supabase/</code> here — <code>client.ts</code> (browser client),
+         <code>server.ts</code> (server client with cookie <code>getAll/setAll</code>),
+         <code>admin.ts</code> (service-role, server-only) — and
+         <code>apps/web/proxy.ts</code> refreshes the session on every request and
+         enforces sign-in. No extra files are needed.</p>
+      <p><strong>Optional — Supabase agent skills</strong> (gives AI coding tools Supabase-specific
+         instructions): <code>npx skills add supabase/agent-skills</code>. Skip it if you don't
+         use an agent tool.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">3</span> Create the mobile environment file</div>
+    <div class="step-body">
+      <pre><code>copy .env.example apps\mobile\.env</code></pre>
+      <p>Fill in <code>EXPO_PUBLIC_SUPABASE_URL</code> and <code>EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code>
+         (same RCA project as the web app — both are pre-filled in <code>.env.example</code>).
+         <code>EXPO_PUBLIC_*</code> values are baked into the app
+         binary at build time — they are public by design.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">4</span> Create the database (migrations, in order)</div>
+    <div class="step-body">
+      <p>Three migrations, applied <strong>in filename order</strong> — they are idempotent
+         (drop-if-exists guards), so re-running is safe:</p>
+      <table>
+        <tr><th>File</th><th>Creates</th></tr>
+        <tr><td><code>00001_initial_schema.sql</code></td><td>All tables, CHECK constraints, triggers (task state machine, stock movements, audit)</td></tr>
+        <tr><td><code>00002_rbac_seed.sql</code></td><td>Roles/permissions helper (<code>has_permission()</code>), default data, storage buckets (<code>avatars</code>, <code>task-attachments</code>)</td></tr>
+        <tr><td><code>00003_rls_policies.sql</code></td><td>Row Level Security policies on every table</td></tr>
+      </table>
+      <p><strong>Option A — Supabase CLI</strong> (link this repo to the RCA project first):</p>
+      <pre><code>supabase login
+supabase init                          # only if supabase/config.toml is missing — it is committed here
+supabase link --project-ref dobzgerjknypvdhotcgk
+supabase db push</code></pre>
+      <p><strong>Option B — SQL editor:</strong> paste each file into the Supabase SQL editor
+         and run them in order.</p>
+      <p><strong>Direct database connection</strong> (psql, GUI clients, scripts) for the RCA project:</p>
+      <pre><code>postgresql://postgres:[YOUR-DATABASE-PASSWORD]@db.dobzgerjknypvdhotcgk.supabase.co:5432/postgres</code></pre>
+      <p>Replace <code>[YOUR-DATABASE-PASSWORD]</code> with the database password chosen when the
+         project was created. <strong>Never commit the real password</strong> — and never the
+         service-role key — anywhere in this repository.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">5</span> Load demo data (development only)</div>
+    <div class="step-body">
+      <p><strong>Hosted project (recommended):</strong> <code>seed.sql</code> §1 inserts users
+         directly into <code>auth.users</code>, which only runs under local tooling — on a hosted
+         project it silently creates nobody and sign-in fails with “Incorrect email or password”.
+         Create the accounts through the Auth Admin API instead:</p>
+      <pre><code># 1. Put the service-role secret in apps\web\.env.local (server-only, never commit it):
+#    SUPABASE_SERVICE_ROLE_KEY=&lt;Project Settings → API → service_role secret&gt;
+npm run seed:users</code></pre>
+      <p>The script creates/confirms all 8 demo accounts (GoTrue hashes the passwords) and is
+         safe to re-run — it resets demo passwords. Then load the rest of
+         <code>supabase/seed.sql</code> (§1 becomes no-ops) for departments and demo records.
+         Verify under Supabase → Authentication → Users that the accounts appear before signing in.</p>
+      <p><strong>Local stack:</strong> <code>supabase db reset</code> runs the whole seed for you.</p>
+      <p>Run <code>supabase/seed.sql</code> in the SQL editor. It creates demo staff,
+         departments, tasks, inventory, facilities and more — with working login accounts
+         (see <a href="#accounts">section 8</a>).</p>
+      <div class="callout danger">
+        <strong>Demo seed never goes to production</strong>
+        Every seed account uses the public password <code>RcaDemo!2026</code>.
+        Load it in development and review environments only.
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">6</span> (Optional) Generate the app icon</div>
+    <div class="step-body">
+      <p><code>apps/mobile/assets/icon.png</code> is committed. To regenerate the brand icon:</p>
+      <pre><code>node scripts\generate-app-icon.js</code></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="run">
+  <h2><span class="num">6</span>Running the system</h2>
+  <h3>Web dashboard</h3>
+  <pre><code>npm run dev:web        # → http://localhost:3000</code></pre>
+  <p>Open <span class="kbd">http://localhost:3000</span> and sign in with a demo account.
+     The dashboard redirects to <code>/login</code> until a session exists.</p>
+
+  <h3>Mobile app</h3>
+  <pre><code>npm run dev:mobile     # → Expo dev server</code></pre>
+  <p>Scan the QR code with Expo Go (same Wi-Fi network), or press
+     <span class="kbd">a</span> for an Android emulator / <span class="kbd">i</span> for an iOS simulator.</p>
+
+  <h3>Root scripts (all workspaces)</h3>
+  <table>
+    <tr><th>Command</th><th>Does</th></tr>
+    <tr><td><code>npm run dev:web</code></td><td>Next.js dev server</td></tr>
+    <tr><td><code>npm run dev:mobile</code></td><td>Expo dev server</td></tr>
+    <tr><td><code>npm run build:web</code></td><td>Production Next.js build</td></tr>
+    <tr><td><code>npm run typecheck</code></td><td><code>tsc --noEmit</code> in every workspace</td></tr>
+    <tr><td><code>npm run test</code></td><td>All Jest suites (shared, validation, mobile)</td></tr>
+    <tr><td><code>npm run test:packages</code></td><td>Only the fast shared + validation suites</td></tr>
+  </table>
+
+  <h3>Production (short version)</h3>
+  <pre><code>npm ci
+npm run typecheck
+npm run test
+npm run build:web
+npm start               # next start</code></pre>
+  <p>Full details: <code>docs/deployment.md</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="theme">
+  <h2><span class="num">7</span>Theme — light, system &amp; “Jarvis darkness”</h2>
+  <p>
+    Both apps ship three appearances: <strong>Light</strong>, <strong>System</strong>
+    (follows your device/browser setting) and <strong>Darkness</strong> — a modern dark theme
+    modelled on the JARVIS interface: near-black navy surfaces, hairline blue borders and a
+    single electric-cyan accent, tuned to RCA’s navy-and-green brand. Your choice is remembered
+    <em>on that device only</em> (browser storage on web, AsyncStorage on mobile) and is never
+    sent to the server or shared between your phone and computer.
+  </p>
+
+  <h3>Ways to switch</h3>
+  <table>
+    <tr><th>Where</th><th>How</th><th>Choices</th></tr>
+    <tr>
+      <td>Web dashboard</td>
+      <td>The <strong>sun / moon / monitor</strong> button in the top bar (left of the bell).
+          Each click cycles Light → Darkness → System → Light… The button’s tooltip always
+          shows the current theme.</td>
+      <td>Light · Darkness · System</td>
+    </tr>
+    <tr>
+      <td>Web settings</td>
+      <td><code>Settings → Profile</code> tab → <strong>Appearance</strong> card — pick any of
+          the three explicitly with a radio-style card.</td>
+      <td>Light · Jarvis darkness · System</td>
+    </tr>
+    <tr>
+      <td>Mobile app</td>
+      <td><code>Settings → Appearance</code> — segmented <strong>Light / System / Darkness</strong>
+          control at the top of the Settings tab.</td>
+      <td>Light · System · Darkness</td>
+    </tr>
+    <tr>
+      <td>System mode</td>
+      <td>Choosing <em>System</em> mirrors your OS/browser dark-mode setting and updates
+          <strong>live</strong> when the device setting changes — no restart needed.</td>
+      <td>Auto (light or dark)</td>
+    </tr>
+  </table>
+  <p>
+    On web the theme is applied before first paint (a tiny inline script in
+    <code>apps/web/app/layout.tsx</code>), so reloading in darkness never flashes white.
+    Switching is smoothly transitioned, and the transition honours
+    <code>prefers-reduced-motion</code>.
+  </p>
+
+  <h3>The darkness palette</h3>
+  <table>
+    <tr><th>Token</th><th>Light</th><th>Jarvis darkness</th><th>Used for</th></tr>
+    <tr><td><code>background</code></td><td><code>#FFFFFF</code></td><td><code>#050B14</code></td><td>Page background</td></tr>
+    <tr><td><code>surface</code></td><td><code>#FFFFFF</code></td><td><code>#0A1424</code></td><td>Cards, panels, inputs</td></tr>
+    <tr><td><code>surface-raised</code></td><td><code>#F8FAFC</code></td><td><code>#0E1C33</code></td><td>Hover rows, raised panels</td></tr>
+    <tr><td><code>border</code></td><td><code>#E2E8F0</code></td><td><code>#1C3455</code></td><td>Dividers, card outlines</td></tr>
+    <tr><td><code>foreground</code></td><td><code>#0F172A</code></td><td><code>#E6F1FF</code></td><td>Primary text</td></tr>
+    <tr><td><code>muted-foreground</code></td><td><code>#64748B</code></td><td><code>#8AA3C2</code></td><td>Secondary text</td></tr>
+    <tr><td><code>primary</code> (accent)</td><td><code>#16305C</code> navy</td><td><code>#38BDF8</code> cyan</td><td>Buttons, active states, links</td></tr>
+    <tr><td><code>ring</code></td><td><code>#27549B</code></td><td><code>#22D3EE</code></td><td>Focus rings (the “glow”)</td></tr>
+    <tr><td><code>secondary</code></td><td><code>#24784C</code></td><td><code>#34C77B</code></td><td>Cricket-green highlights</td></tr>
+  </table>
+  <p>
+    Deliberate choices: the web <strong>sidebar stays RCA navy in both themes</strong> (the brand
+    anchor), while the working area goes full darkness; status colours
+    (success / warning / danger / info) get darker, brighter-tuned background + text pairs so
+    badges stay readable without glowing.
+  </p>
+
+  <h3>Using the darkness well (for everyone)</h3>
+  <ul>
+    <li><strong>Never hardcode colours.</strong> Use semantic tokens — <code>bg-surface</code>,
+        <code>text-foreground</code>, <code>border-border</code> on web; <code>useRcaTheme().colors</code>
+        on mobile. A hardcoded <code>bg-white</code> or <code>#FFFFFF</code> surface is a white
+        rectangle in dark mode.</li>
+    <li><strong>Mobile:</strong> build styles with a factory — <code>createStyles(colors)</code> —
+        and read colours from <code>useRcaTheme()</code>; module-level stylesheets that capture
+        the light palette once will not repaint on a switch. <code>colors.white</code> means
+        <em>text on brand colour</em>; surfaces must use <code>colors.surface</code>.</li>
+    <li><strong>Web:</strong> theme values live in one place —
+        <code>packages/design-tokens/src/tokens.css</code> (the <code>.dark</code> block). Change
+        the token, not the component. <code>dark:</code> utilities are class-based
+        (<code>@custom-variant</code> in <code>globals.css</code>).</li>
+    <li><strong>Accent discipline:</strong> cyan is for focus, active and “live” states — not
+        body text. If everything glows, nothing does.</li>
+    <li><strong>Check both themes</strong> before merging UI changes. The mobile
+        <code>lib/theme.test.ts</code> guards palette parity (same keys, hex values, dark Paper
+        theme derivation); web has no equivalent test yet — eyeball it.</li>
+    <li><strong>To change the darkness itself:</strong> edit the <code>.dark</code> block in
+        <code>tokens.css</code> and <code>rcaDarkColors</code> in
+        <code>apps/mobile/lib/theme.ts</code> together, keeping the hex values identical.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="accounts">
+  <h2><span class="num">8</span>Demo accounts</h2>
+  <p>Created by <code>supabase/seed.sql</code>. <strong>Password for every demo account: <code>RcaDemo!2026</code></strong> (demo accounts only).
+  Real members are created by an administrator in <strong>Staff → Add staff member</strong>, who sets each person's email
+  and initial password individually — never a shared default. Existing members' passwords can be reset by an
+  administrator from their staff profile (<em>Sign-in password</em> card, super-admin only).</p>
+  <table>
+    <tr><th>Email</th><th>Role</th><th>Who</th><th>Try this</th></tr>
+    <tr><td><code>admin@rca.rw</code></td><td><code>super_admin</code></td><td>System Administrator</td><td>Everything, including settings &amp; audit log</td></tr>
+    <tr><td><code>management@rca.rw</code></td><td><code>association_management</code></td><td>Patrick Habimana — General Manager</td><td>Organisation-wide oversight, reports</td></tr>
+    <tr><td><code>operations@rca.rw</code></td><td><code>operations_manager</code></td><td>Aline Uwase — Operations Manager</td><td>Approve inventory transactions, review tasks</td></tr>
+    <tr><td><code>grounds.head@rca.rw</code></td><td><code>department_head</code></td><td>Eric Niyonzima — Head of Grounds</td><td>Manage department tasks &amp; maintenance</td></tr>
+    <tr><td><code>staff.one@rca.rw</code></td><td><code>staff</code></td><td>Claudine Mukamana — Groundskeeper</td><td>See only your own/assigned work; the staff directory is read-only for you (no create/edit buttons) — try <code>/settings/audit</code> to see access denied</td></tr>
+    <tr><td><code>staff.two@rca.rw</code></td><td><code>staff</code></td><td>Jean Claude — Equipment Officer</td><td>Record inventory movements</td></tr>
+    <tr><td><code>guest@rca.rw</code></td><td><code>external_user</code></td><td>External Guest</td><td>Minimal, read-mostly view</td></tr>
+    <tr><td><code>former.staff@rca.rw</code></td><td><code>staff</code></td><td>Former Staff — <strong>inactive</strong></td><td>Should be refused sign-in (account deactivated)</td></tr>
+  </table>
+  <div class="callout success">
+    <strong>Good first walkthrough</strong>
+    Sign in as <code>admin@rca.rw</code> → create a task → sign out → sign in as
+    <code>staff.one@rca.rw</code> → confirm you can only see what your role allows.
+    This demonstrates the RLS layer working independently of the UI.
+  </div>
+
+  <h3>Social sign-in (Google · Microsoft · Apple)</h3>
+  <p>The three buttons on <code>/login</code> are fully wired in code:
+     button → Supabase <code>/auth/v1/authorize</code> →
+     <code>/auth/callback</code> (code exchange + audit event) → dashboard.
+     What remains is a <strong>one-time configuration per provider</strong>,
+     done entirely in the Supabase dashboard — OAuth secrets live there and
+     <strong>never in this repository</strong>. Until a provider is enabled,
+     its button returns to <code>/login</code> with an honest
+     <em>“not configured”</em> message instead of a broken flow.</p>
+  <ol>
+    <li>
+      <strong>Google</strong> — in <em>Google Cloud Console → APIs &amp; Services →
+      Credentials → Create credentials → OAuth client ID (Web application)</em>, set the
+      authorized redirect URI to
+      <code>https://dobzgerjknypvdhotcgk.supabase.co/auth/v1/callback</code>,
+      then copy the <em>Client ID</em> and <em>Client secret</em>.
+    </li>
+    <li>
+      <strong>Microsoft</strong> — in <em>Azure Portal → App registrations →
+      New registration</em>, choose “Accounts in any organizational directory and
+      personal Microsoft accounts”, set the redirect URI to the same Supabase
+      callback URL, then copy the <em>Application (client) ID</em> and create a
+      <em>client secret</em>. In Supabase you enable this as the
+      <strong>Azure</strong> provider (Microsoft accounts flow through Azure AD
+      with tenant <code>common</code>).
+    </li>
+    <li>
+      <strong>Apple</strong> — in <em>Apple Developer → Certificates, Identifiers &amp;
+      Profiles → Identifiers → Services IDs</em>, enable “Sign In with Apple” and set
+      the return URL to the same Supabase callback URL. The Supabase Apple provider
+      expects the client secret as a JWT signed with your Apple private key — follow
+      the <em>Apple</em> section of Supabase’s provider docs when pasting it.
+    </li>
+    <li>
+      <strong>Supabase dashboard</strong> — <em>Authentication → Providers</em>: enable
+      Google, Azure and Apple, pasting each Client ID/secret. Then
+      <em>Authentication → URL Configuration</em>: set the <em>Site URL</em> to
+      <code>http://localhost:3000</code> for local development (your production URL
+      when deployed) and add the redirect URL
+      <code>http://localhost:3000/**</code> (plus your production domain’s
+      <code>/**</code>) to <em>Redirect URLs</em> — Supabase refuses any redirect
+      that is not allow-listed and the button will say exactly that.
+    </li>
+  </ol>
+  <div class="callout info">
+    <strong>Local Supabase instead of hosted?</strong>
+    Provider credentials for <code>supabase start</code> live in
+    <code>supabase/config.toml</code> under <code>[auth.external.google]</code> /
+    <code>[auth.external.azure]</code> / <code>[auth.external.apple]</code>
+    (<code>enabled = true</code> plus <code>client_id</code> and <code>secret</code>).
+  </div>
+  <div class="callout warning">
+    <strong>First social sign-in still needs a profile</strong>
+    A successful Google/Microsoft/Apple handshake creates (or links) an auth
+    user, but accounts are issued by administrators: without a
+    <code>profiles</code> row the user is returned to
+    <code>/login</code> with the <em>profile missing</em> notice. Create the
+    account first (see <code>npm run seed:users</code> / the staff module),
+    then sign in with the same email via the provider.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="roles">
+  <h2><span class="num">9</span>Roles &amp; permissions</h2>
+  <p>Six system roles (from <code>packages/types/src/enums.ts</code>, enforced by
+     <code>ROLE_PERMISSIONS</code> in <code>@rca/shared</code> <em>and</em> by
+     <code>has_permission()</code> inside every RLS policy):</p>
+  <table>
+    <tr><th>Role</th><th>Scope (as encoded in the database)</th></tr>
+    <tr><td><code>super_admin</code></td><td>All permissions, including settings and audit review</td></tr>
+    <tr><td><code>association_management</code></td><td>Organisation-wide read + manage, reports</td></tr>
+    <tr><td><code>operations_manager</code></td><td>Everything operationally — reviews tasks, approves stock transactions, exports reports</td></tr>
+    <tr><td><code>department_head</code></td><td>Manages tasks and maintenance for their own department</td></tr>
+    <tr><td><code>staff</code></td><td>Tasks they created, are assigned to, or that belong to their department; own profile; day-to-day inventory movements</td></tr>
+    <tr><td><code>external_user</code></td><td>Minimal read access (e.g. published events/announcements)</td></tr>
+  </table>
+  <div class="callout info">
+    <strong>The database is the authority</strong>
+    The UI hides what you cannot do, but even a hand-crafted API request cannot cross the line —
+    RLS rejects it server-side. Deactivating a profile also bans the auth user, so the next
+    request fails at authentication.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="modules">
+  <h2><span class="num">10</span>Module guide (web)</h2>
+  <p>The sidebar groups everything. Each module follows the same pattern:
+     list → detail → form, with server-side validation and permission-aware empty states.</p>
+
+  <h3>Dashboard</h3>
+  <ul>
+    <li>At-a-glance metrics: open tasks, unread notifications, low stock, upcoming events, maintenance status.</li>
+    <li>Low stock = <code>quantity ≤ minimum_stock</code> (derived with a bounded read).</li>
+  </ul>
+
+  <h3>Staff (FR-02)</h3>
+  <ul>
+    <li>Directory with search + pagination; profile detail; create/edit forms.</li>
+    <li>Roles and employment status can only be changed by administrators.</li>
+    <li>Deactivating someone blocks their sign-in immediately.</li>
+  </ul>
+
+  <h3>Departments (FR-03)</h3>
+  <ul>
+    <li>Departments with an optional head, membership history, and the department's tasks.</li>
+  </ul>
+
+  <h3>Tasks (FR-04) — the core workflow</h3>
+  <ol>
+    <li><strong>Draft</strong> → author creates a task (title, priority, due date, department).</li>
+    <li><strong>Assigned</strong> → assignees added (reaching an assignee moves it out of draft).</li>
+    <li>Assignee <strong>accepts</strong> → <strong>in progress</strong>.</li>
+    <li>Assignee <strong>submits</strong> work with notes/attachment evidence.</li>
+    <li>Reviewer puts it <strong>under review</strong> → <strong>completed</strong>, or <strong>rejected</strong> (back to the assignee).</li>
+    <li>Any active state can be <strong>cancelled</strong>; illegal jumps are rejected by a database trigger.</li>
+  </ol>
+  <p>Comments and submissions live on the task detail page. Priorities:
+     <code>low · medium · high · urgent</code>.</p>
+
+  <h3>Inventory (FR-05)</h3>
+  <ul>
+    <li>Items with category, unit, condition, location and <strong>minimum stock</strong>.</li>
+    <li>Quantity is <strong>never edited directly</strong> — every change is a transaction:
+        <code>addition · issuance · return · adjustment · disposal</code>.</li>
+    <li><code>adjustment</code> and <code>disposal</code> require approval
+        (pending → approved/rejected) by an operations-level user.</li>
+    <li>A trigger blocks stock going negative and keeps approved transactions immutable.</li>
+  </ul>
+
+  <h3>Facilities &amp; Maintenance (FR-06)</h3>
+  <ul>
+    <li>Facility register: type (ground, pitch, pavilion, nets…), condition, status
+        (<code>operational · restricted · closed</code>).</li>
+    <li>Maintenance tickets: <code>reported → assigned → in_progress → completed</code>
+        (with <code>on_hold</code> and <code>cancelled</code>), priorities, assignee, resolution notes.</li>
+  </ul>
+
+  <h3>Events &amp; Announcements (FR-07)</h3>
+  <ul>
+    <li>Events: <code>draft → published → ongoing → completed</code> (or <code>cancelled</code>), with dates and location.</li>
+    <li>Announcements: targeted to <code>all</code> or a specific <code>department</code>.</li>
+  </ul>
+
+  <h3>Notifications</h3>
+  <ul>
+    <li>In-app inbox: mark one read, mark all read, delete. Unread count shows in the header and on mobile.</li>
+    <li>Generated for task assignment/status changes, due-soon/overdue, approvals, low stock, maintenance updates and announcements.</li>
+  </ul>
+
+  <h3>Reports (FR-08)</h3>
+  <ul>
+    <li>Modules: staff, departments, tasks, inventory, stock movements, maintenance, activity.</li>
+    <li><strong>CSV export</strong> via <code>GET /reports/export</code> — authorised first, then exported
+        through the caller's own RLS-scoped session, so an export can never contain rows you
+        could not already read.</li>
+  </ul>
+
+  <h3>Settings &amp; Audit</h3>
+  <ul>
+    <li>Profile and password management; organisation settings (administrators).</li>
+    <li>Audit log: create/update/delete/login/approval/export events with actor and timestamp.</li>
+  </ul>
+
+  <h3>Mobile app</h3>
+  <ul>
+    <li>Same backend, same rules. Tabs: Home (greeting, open tasks, unread, next due task, announcements), Tasks (list + detail + submit modal), Inventory, Announcements, Notifications, Profile, Settings.</li>
+    <li>Session persists on the device; sign-out clears it.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="rules">
+  <h2><span class="num">11</span>Business rules enforced server-side</h2>
+  <p>These rules are <strong>not</strong> duplicated per app — they live in the schema, and the
+     shared TypeScript mirrors them only for instant UI feedback.</p>
+  <table>
+    <tr><th>Rule</th><th>Enforced by</th></tr>
+    <tr><td>Task status may only follow an allowed transition</td><td><code>enforce_task_transition</code> trigger + <code>TASK_STATUS_TRANSITIONS</code></td></tr>
+    <tr><td>Inventory quantity changes only via a transaction</td><td>trigger on <code>inventory_items</code>; direct <code>UPDATE quantity</code> is rejected</td></tr>
+    <tr><td>Stock can never go negative</td><td>transaction trigger (<code>issuance</code>/<code>disposal</code> checked against current quantity)</td></tr>
+    <tr><td>Approved/rejected transactions are immutable</td><td>immutability guard trigger</td></tr>
+    <tr><td>Adjustments &amp; disposals need approval</td><td>transaction status defaults to <code>pending</code> for those types</td></tr>
+    <tr><td>Row visibility per role</td><td>RLS policies using <code>has_permission()</code> on every table</td></tr>
+    <tr><td>Deactivated accounts cannot sign in</td><td>profile status check at auth + banned auth user</td></tr>
+    <tr><td>Everything important is audited</td><td><code>audit_logs</code> written by triggers/actions</td></tr>
+  </table>
+  <div class="callout warn">
+    <strong>Rule changed? Change it in the database first.</strong>
+    Write a new migration (never edit an applied one), update the matching TypeScript mirror,
+    and record the decision in <code>docs/decisions.md</code>.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="testing">
+  <h2><span class="num">12</span>Testing &amp; checks</h2>
+  <pre><code>npm run typecheck      # tsc --noEmit in every workspace
+npm run test           # every Jest suite
+npm run test:packages  # shared + validation only (fast)
+npm run build:web      # production build — catches RSC/type issues Jest cannot</code></pre>
+  <table>
+    <tr><th>Suite</th><th>Covers</th></tr>
+    <tr><td><code>packages/shared</code></td><td>Task state machine, RBAC, formatters, error normalisation</td></tr>
+    <tr><td><code>packages/validation</code></td><td>Zod schemas: accept/reject + boundary cases</td></tr>
+    <tr><td><code>apps/mobile</code></td><td>Paper theme derives correctly from design tokens</td></tr>
+    <tr><td><code>apps/web</code></td><td><code>--passWithNoTests</code> today — honest, not skipped (see gaps)</td></tr>
+  </table>
+  <p>Known gaps (tracked honestly in <code>docs/testing.md</code>): no web component tests yet,
+     no Playwright E2E yet (dependency installed, suite not written — it needs a provisioned
+     Supabase project), no RLS integration tests yet, no ESLint in v1.</p>
+  <p><strong>Rule: never report a test result you did not actually run.</strong></p>
+</section>
+
+<!-- ============================================================ -->
+<section id="deploy">
+  <h2><span class="num">13</span>Deployment</h2>
+  <ol>
+    <li><strong>Provision a production Supabase project</strong> → apply the three migrations
+        (<code>supabase db push</code>) → do <strong>not</strong> run <code>seed.sql</code>.</li>
+    <li><strong>Set environment variables</strong> on the host (see <code>.env.example</code>).
+        <code>SUPABASE_SERVICE_ROLE_KEY</code> lives only in server-side secrets —
+        <code>apps/web/lib/supabase/admin.ts</code> is its sole consumer.</li>
+    <li><strong>Build &amp; verify:</strong>
+        <pre><code>npm ci &amp;&amp; npm run typecheck &amp;&amp; npm run test &amp;&amp; npm run build:web
+npm start</code></pre></li>
+    <li><strong>Mobile:</strong> <code>npx expo prebuild</code> (if needed) →
+        <code>eas build --platform all --profile production</code>.</li>
+    <li><strong>Post-deploy smoke test:</strong> sign in → dashboard loads →
+        a <code>staff</code> user is denied <code>/staff</code> → an illegal task transition
+        shows the trigger's error → a CSV export downloads only permitted rows →
+        check <code>audit_logs</code> for your actions.</li>
+  </ol>
+  <p>Full runbook (environments, key rotation, backups, rollback): <code>docs/deployment.md</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="troubleshoot">
+  <h2><span class="num">14</span>Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>Cause &amp; fix</th></tr>
+    <tr>
+      <td><code>Module jest-expo should have "jest-preset.js"…</code> when running tests</td>
+      <td>Usually a broken/partial install — a dependency of the preset (e.g. <code>lodash</code>) is missing.
+          Delete <code>package-lock.json</code> + <code>node_modules</code> and reinstall (step 1).</td>
+    </tr>
+    <tr>
+      <td><code>ReferenceError: module is not defined in ES module scope</code> from a Jest config</td>
+      <td>The package is <code>"type": "module"</code>. Rename the config to
+          <code>jest.config.cjs</code> (Jest picks it up automatically).</td>
+    </tr>
+    <tr>
+      <td><code>TS2307 Cannot find module…</code> for <code>@rca/*</code> or third-party packages</td>
+      <td>Dependencies not installed / corrupted — reinstall (step 1). For <code>@rca/*</code> errors,
+          confirm you are running typecheck from the repo root.</td>
+    </tr>
+    <tr>
+      <td><code>Missing env</code> error from <code>lib/supabase/client.ts</code> on first load</td>
+      <td><code>apps/web/.env.local</code> missing or incomplete — redo step 2, then
+          <strong>restart the dev server</strong> (env is read at boot).</td>
+    </tr>
+    <tr>
+      <td>Mobile app can't reach Supabase</td>
+      <td>Check <code>apps/mobile/.env</code> (<code>EXPO_PUBLIC_*</code>) and restart
+          <code>npm run dev:mobile</code>; device/emulator must reach the URL.</td>
+    </tr>
+    <tr>
+      <td>Sign-in says credentials invalid on a fresh database</td>
+      <td>Seed not loaded — run <code>supabase/seed.sql</code> (step 5), or create a user in
+          Supabase Auth and promote their profile role.</td>
+    </tr>
+    <tr>
+      <td>“Permission denied” on tables right after migrating</td>
+      <td>Migrations out of order — 00003 (RLS) must run after 00001/00002. Re-run in filename order.</td>
+    </tr>
+    <tr>
+      <td><code>port 3000 already in use</code></td>
+      <td>Another Next.js dev server is running — stop it, or run
+          <code>next dev -p 3001</code> in <code>apps/web</code>.</td>
+    </tr>
+    <tr>
+      <td><code>npm error Invalid Version:</code> (empty version) during install</td>
+      <td>An interrupted install left half-extracted packages (files present, no
+          <code>package.json</code>) plus empty <code>{}</code> records for them in
+          <code>package-lock.json</code> and <code>node_modules/.package-lock.json</code>.
+          Delete the broken folders and the empty entries — or simply delete both
+          lockfiles and <code>node_modules</code> and reinstall (step 1).</td>
+    </tr>
+    <tr>
+      <td>npm warns about blocked install scripts (<code>@parcel/watcher</code>)</td>
+      <td>Harmless for this project. If a watcher-dependent tool misbehaves, run
+          <code>npm install-scripts approve @parcel/watcher</code>.</td>
+    </tr>
+    <tr>
+      <td><code>npm audit</code> reports moderate vulnerabilities</td>
+      <td>Review with <code>npm audit</code>; only run <code>npm audit fix --force</code> if you
+          accept the breaking changes and re-run typecheck + tests afterwards.</td>
+    </tr>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="docs">
+  <h2><span class="num">15</span>Documentation map</h2>
+  <table>
+    <tr><th>File</th><th>Read it when…</th></tr>
+    <tr><td><code>README.md</code></td><td>You want the one-page overview and feature list</td></tr>
+    <tr><td><code>stepsForRun.html</code> (this file)</td><td>You are setting up, running or using the system</td></tr>
+    <tr><td><code>docs/architecture.md</code></td><td>You need the big picture: apps, packages, data flow, auth</td></tr>
+    <tr><td><code>docs/database.md</code></td><td>You are changing the schema, triggers or policies</td></tr>
+    <tr><td><code>docs/api.md</code></td><td>You are adding a mutation, endpoint or error code</td></tr>
+    <tr><td><code>docs/testing.md</code></td><td>You are adding tests or need the current gaps</td></tr>
+    <tr><td><code>docs/deployment.md</code></td><td>You are shipping to staging/production</td></tr>
+    <tr><td><code>docs/decisions.md</code></td>
+        <td>You wonder <em>why</em> something is the way it is (18 ADRs: npm workspaces, no Radix,
+            TEXT+CHECK over enums, task visibility model, AsyncStorage sessions…)</td></tr>
+    <tr><td><code>supabase/seed.sql</code></td><td>You need the demo data model or accounts</td></tr>
+  </table>
+  <div class="callout success">
+    <strong>You're ready</strong>
+    From a clean machine: <code>npm install</code> → env files → 3 migrations → seed →
+    <code>npm run dev:web</code> → sign in as <code>admin@rca.rw</code>.
+  </div>
+</section>
+
+</main>
+</div>
+
+<footer>
+  RCA Management System v0.1.0 · Manage. Organise. Grow.<br>
+  Built with Next.js · Expo · Supabase · TypeScript — Rwanda Cricket Association.<br>
+  This guide mirrors the repository; when behaviour changes, update the code <em>and</em> this page together.
+</footer>
+
+</body>
+</html>
