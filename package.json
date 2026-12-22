@@ -22,9 +22,7 @@
   },
   "devDependencies": {
     "@expo/cli": "^58.1.25",
-    "@supabase/cli-windows-x64": "^3.6.0",
     "react-native": "^0.89.0",
-    "supabase": "^3.6.0",
     "typescript": "^5.9.3"
   }
 }
