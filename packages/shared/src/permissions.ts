@@ -61,6 +61,11 @@ export const PERMISSIONS = {
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+const PERMISSION_CODES = new Set<string>(Object.values(PERMISSIONS));
+
+export function isPermissionCode(value: string): value is PermissionCode {
+  return PERMISSION_CODES.has(value);
+}
 
 /** Default permission grants per role — mirrored in the RBAC seed migration. */
 export const ROLE_PERMISSIONS: Record<SystemRole, PermissionCode[]> = {
@@ -109,6 +114,13 @@ export const ROLE_PERMISSIONS: Record<SystemRole, PermissionCode[]> = {
 
 export function roleHasPermission(role: SystemRole, permission: PermissionCode): boolean {
   return ROLE_PERMISSIONS[role].includes(permission);
+}
+
+export function permissionGranted(
+  grantedPermissions: readonly PermissionCode[],
+  permission: PermissionCode,
+): boolean {
+  return grantedPermissions.includes(permission);
 }
 
 export function roleHasAny(role: SystemRole, permissions: PermissionCode[]): boolean {

@@ -16,6 +16,7 @@ import {
   taskProgressPercent,
   wouldGoNegative,
   roleHasPermission,
+  permissionGranted,
   canReviewTask,
   canActOnTask,
   canTransitionDocument,
@@ -111,6 +112,11 @@ describe('inventory rules (FR-05)', () => {
 });
 
 describe('RBAC (FR-01 / FR-06)', () => {
+  it('uses the effective permission grants supplied for the current role', () => {
+    expect(permissionGranted(['staff.view', 'task.review'], 'task.review')).toBe(true);
+    expect(permissionGranted(['staff.view'], 'task.review')).toBe(false);
+  });
+
   it('gives super admins every listed permission', () => {
     expect(roleHasPermission('super_admin', 'settings.manage')).toBe(true);
     expect(roleHasPermission('super_admin', 'audit.view')).toBe(true);

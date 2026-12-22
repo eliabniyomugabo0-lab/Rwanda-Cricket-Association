@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { cn } from '@rca/shared';
+import type { PermissionCode } from '@rca/shared';
 import { SidebarNav } from './sidebar';
 import { Topbar } from './topbar';
 import type { Profile } from '@rca/types';
@@ -18,12 +19,14 @@ export function AppShell({
   unreadCount,
   taskCount,
   docPendingCount,
+  permissions,
   children,
 }: {
   profile: Profile;
   unreadCount: number;
   taskCount?: number;
   docPendingCount?: number;
+  permissions: PermissionCode[];
   children: ReactNode;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -53,7 +56,7 @@ export function AppShell({
         )}
         aria-hidden={collapsed || undefined}
       >
-        <SidebarNav profile={profile} unreadCount={unreadCount} taskCount={taskCount} docPendingCount={docPendingCount} />
+        <SidebarNav profile={profile} permissions={permissions} unreadCount={unreadCount} taskCount={taskCount} docPendingCount={docPendingCount} />
       </aside>
 
       {/* Mobile drawer */}
@@ -73,7 +76,7 @@ export function AppShell({
             >
               <X className="h-5 w-5" />
             </button>
-            <SidebarNav profile={profile} onNavigate={() => setDrawerOpen(false)} unreadCount={unreadCount} taskCount={taskCount} docPendingCount={docPendingCount} />
+            <SidebarNav profile={profile} permissions={permissions} onNavigate={() => setDrawerOpen(false)} unreadCount={unreadCount} taskCount={taskCount} docPendingCount={docPendingCount} />
           </div>
         </div>
       )}

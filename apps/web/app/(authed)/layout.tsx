@@ -67,6 +67,7 @@ export default async function AuthedLayout({ children }: { children: ReactNode }
   return (
     <AppShell
       profile={sessionUser.profile}
+      permissions={sessionUser.profile.effective_permissions}
       unreadCount={count ?? 0}
       taskCount={taskCount ?? 0}
       docPendingCount={docPendingCount}

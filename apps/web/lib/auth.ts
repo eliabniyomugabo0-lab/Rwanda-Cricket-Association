@@ -2,14 +2,18 @@ import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getVerifiedClaims } from '@/lib/supabase/claims';
-import { forbidden, ROLE_PERMISSIONS, type PermissionCode } from '@rca/shared';
+import { forbidden, isPermissionCode, permissionGranted, type PermissionCode } from '@rca/shared';
 import type { Profile, SystemRole } from '@rca/types';
+
+export interface AuthorizedProfile extends Profile {
+  effective_permissions: PermissionCode[];
+}
 
 /** Authenticated user with their application profile attached. */
 export interface SessionUser {
   id: string;
   email: string;
-  profile: Profile;
+  profile: AuthorizedProfile;
 }
 
 /**
@@ -36,7 +40,24 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
 
   if (!profile) return null;
 
-  return { id: claims.sub, email: claims.email ?? profile.email, profile: profile as Profile };
+  const { data: roleData, error: roleError } = await supabase
+    .from('roles')
+    .select('role_permissions(permission:permissions(code))')
+    .eq('name', profile.role)
+    .maybeSingle();
+  const effectivePermissions: PermissionCode[] = roleError
+    ? []
+    : ((roleData?.role_permissions ?? []) as {
+        permission: { code: string } | null;
+      }[])
+        .flatMap((grant) => (grant.permission ? [grant.permission.code] : []))
+        .filter(isPermissionCode);
+
+  return {
+    id: claims.sub,
+    email: claims.email ?? profile.email,
+    profile: { ...profile, effective_permissions: effectivePermissions } as AuthorizedProfile,
+  };
 });
 
 /**
@@ -66,15 +87,13 @@ export async function requireUser(): Promise<SessionUser> {
  */
 export async function requirePermission(permission: PermissionCode): Promise<SessionUser> {
   const user = await requireUser();
-  const granted = ROLE_PERMISSIONS[user.profile.role as SystemRole] ?? [];
-  if (!granted.includes(permission)) {
+  if (!permissionGranted(user.profile.effective_permissions, permission)) {
     throw forbidden('You do not have permission to perform this action.');
   }
   return user;
 }
 
 /** Non-throwing permission probe for rendering conditional UI. */
-export function hasPermission(profile: Profile, permission: PermissionCode): boolean {
-  const granted = ROLE_PERMISSIONS[profile.role as SystemRole] ?? [];
-  return granted.includes(permission);
+export function hasPermission(profile: AuthorizedProfile, permission: PermissionCode): boolean {
+  return permissionGranted(profile.effective_permissions, permission);
 }

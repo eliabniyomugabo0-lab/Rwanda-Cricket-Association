@@ -11,18 +11,28 @@ import { cn } from '@rca/shared';
  * Decorative only (`aria-hidden`); the foreground content carries the
  * meaning. Respects the page as-is — no controls by design.
  */
-export function HeroSlider({ images }: { images: string[] }) {
+export function HeroSlider({
+  images,
+  showControls = true,
+  intervalMs = 6000,
+  sizes = '100vw',
+}: {
+  images: string[];
+  showControls?: boolean;
+  intervalMs?: number;
+  sizes?: string;
+}) {
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
-    if (images.length < 2) return;
+    if (images.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const timer = setInterval(() => {
       // Don't rotate (repaint full-screen photos) while the tab is hidden.
       if (document.hidden) return;
       setIndex((current) => (current + 1) % images.length);
-    }, 6000);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, [images.length]);
+  }, [images.length, intervalMs]);
 
   return (
     <div className="absolute inset-0 overflow-hidden">
@@ -34,14 +44,14 @@ export function HeroSlider({ images }: { images: string[] }) {
           fill
           preload={i === 0}
           fetchPriority={i === 0 ? 'high' : 'low'}
-          sizes="100vw"
+          sizes={sizes}
           className={cn(
             'object-cover transition-opacity duration-[1600ms] ease-in-out',
             i === index ? 'opacity-100' : 'opacity-0',
           )}
         />
       ))}
-      {images.length > 1 && (
+      {showControls && images.length > 1 && (
         <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 gap-2">
           {images.map((src, i) => (
             <button

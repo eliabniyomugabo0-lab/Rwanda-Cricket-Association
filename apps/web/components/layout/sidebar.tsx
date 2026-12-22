@@ -24,7 +24,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { RcaLogo } from '@/components/shared/rca-logo';
-import { ROLE_LABELS, cn, getInitials, roleHasPermission, type PermissionCode } from '@rca/shared';
+import { ROLE_LABELS, cn, getInitials, permissionGranted, type PermissionCode } from '@rca/shared';
 import type { Profile, SystemRole } from '@rca/types';
 
 interface NavEntry {
@@ -69,7 +69,7 @@ const NAVIGATION: NavEntry[] = [
 function NavSection({
   title,
   entries,
-  role,
+  permissions,
   pathname,
   unreadCount,
   taskCount,
@@ -77,7 +77,7 @@ function NavSection({
 }: {
   title?: string;
   entries: NavEntry[];
-  role: SystemRole;
+  permissions: PermissionCode[];
   pathname: string;
   unreadCount?: number;
   taskCount?: number;
@@ -85,8 +85,8 @@ function NavSection({
 }) {
   const visible = entries.filter(
     (entry) =>
-      (!entry.permission || roleHasPermission(role, entry.permission)) &&
-      (!entry.permissionAny || entry.permissionAny.some((p) => roleHasPermission(role, p))),
+      (!entry.permission || permissionGranted(permissions, entry.permission)) &&
+      (!entry.permissionAny || entry.permissionAny.some((p) => permissionGranted(permissions, p))),
   );
   if (visible.length === 0) return null;
 
@@ -141,12 +141,14 @@ function NavSection({
 /** Primary navigation. Filtered by the signed-in user's role permissions. */
 export function SidebarNav({
   profile,
+  permissions,
   onNavigate,
   unreadCount,
   taskCount,
   docPendingCount,
 }: {
   profile: Profile;
+  permissions: PermissionCode[];
   onNavigate?: () => void;
   unreadCount?: number;
   taskCount?: number;
@@ -174,7 +176,7 @@ export function SidebarNav({
       </div>
 
       <div className="flex-1 overflow-y-auto px-2 pb-4" onClick={onNavigate}>
-        <NavSection entries={NAVIGATION} role={role} pathname={pathname} unreadCount={unreadCount} taskCount={taskCount} docPendingCount={docPendingCount} />
+        <NavSection entries={NAVIGATION} permissions={permissions} pathname={pathname} unreadCount={unreadCount} taskCount={taskCount} docPendingCount={docPendingCount} />
       </div>
 
       <div className="border-t border-primary-800 px-4 py-4">

@@ -57,24 +57,24 @@ function applyMode(mode: ThemeMode): ResolvedTheme {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  // Lazy initializers read the same sources as the pre-paint inline script,
-  // so the first client render agrees with the DOM the script produced.
-  const [mode, setModeState] = useState<ThemeMode>(() =>
-    typeof window === 'undefined' ? 'system' : storedMode(),
-  );
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
-    typeof document === 'undefined'
-      ? 'light'
-      : document.documentElement.classList.contains('dark')
-        ? 'dark'
-        : 'light',
-  );
+  // Keep the server and first client render identical. The inline script in
+  // the root layout has already applied the stored theme before first paint.
+  const [mode, setModeState] = useState<ThemeMode>('system');
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('light');
+  const [hydrated, setHydrated] = useState(false);
 
-  // Re-apply before paint. Also repairs the attribute if React Strict Mode
-  // remounts in development and clears <html> attributes (no-op in prod).
+  useEffect(() => {
+    const initialMode = storedMode();
+    setModeState(initialMode);
+    setResolvedTheme(applyMode(initialMode));
+    setHydrated(true);
+  }, []);
+
+  // Re-apply after hydration when the saved preference is known.
   useLayoutEffect(() => {
+    if (!hydrated) return;
     setResolvedTheme(applyMode(mode));
-  }, [mode]);
+  }, [mode, hydrated]);
 
   // In System mode, follow OS changes live.
   useEffect(() => {

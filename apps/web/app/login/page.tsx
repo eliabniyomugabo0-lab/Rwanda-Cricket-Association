@@ -18,7 +18,6 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, Suspense } from 'react';
@@ -28,6 +27,7 @@ import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/label';
 import { createClient } from '@/lib/supabase/client';
 import { RcaLogo } from '@/components/shared/rca-logo';
+import { HeroSlider } from '@/components/hero-slider';
 import { ORGANISATION_NAME } from '@rca/shared';
 import { loginSchema, type LoginInput } from '@rca/validation';
 import type { Provider } from '@supabase/supabase-js';
@@ -52,6 +52,12 @@ const ROLE_TABS = [
   { id: 'manager', label: 'Manager', icon: ShieldCheck, caption: 'Managers & administrators' },
   { id: 'external', label: 'External User', icon: Globe, caption: 'External users — by invitation' },
 ] as const;
+
+const LOGIN_HERO_IMAGES = [
+  '/images/login-team.jpg',
+  '/images/team-women.jpg',
+  '/images/hero-stadium.jpg',
+];
 
 type RoleTabId = (typeof ROLE_TABS)[number]['id'];
 
@@ -202,74 +208,53 @@ function LoginForm() {
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden bg-surface">
-      {/* Full-bleed photo behind the left ~58% on desktop (template layout);
-          the sign-in card below overlaps its edge. */}
-      <div className="absolute inset-y-0 left-0 hidden w-[58%] lg:block" aria-hidden="true">
-        <Image
-          src="/images/login-team.jpg"
-          alt=""
-          fill
-          fetchPriority="high"
-          sizes="58vw"
-          className="object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-primary-950/85 via-primary-950/25 to-primary-950/10" />
-      </div>
       <div className="relative grid flex-1 lg:grid-cols-[1.15fr_1fr]">
-      {/* Copy over the photo (desktop) */}
-      <div className="relative hidden lg:block">
-        <div className="absolute left-8 top-8 flex items-center gap-3 text-white">
-          <RcaLogo tone="onDark" />
-          <span className="leading-tight">
-            <span className="block font-bold">Rwanda Cricket</span>
-            <span className="block text-sm text-primary-100">Association</span>
-          </span>
-        </div>
-        <div className="absolute inset-x-8 bottom-10 text-white">
-          <h2 className="text-3xl font-extrabold italic leading-tight xl:text-4xl">
-            Together for a stronger cricket in{' '}
-            <span className="text-amber-400">Rwanda</span>
-          </h2>
-          <div className="mt-8 flex flex-wrap gap-8">
-            {[
-              { icon: Users, label: 'Efficient Management' },
-              { icon: BarChart3, label: 'Better Performance' },
-              { icon: Trophy, label: 'Growing Cricket' },
-            ].map((feature) => {
-              const Icon = feature.icon;
-              return (
-                <div key={feature.label} className="flex items-center gap-2.5">
-                  <Icon className="h-6 w-6 text-amber-400" aria-hidden />
-                  <span className="text-sm font-medium leading-tight">{feature.label}</span>
-                </div>
-              );
-            })}
+        <div className="relative min-h-52 overflow-hidden bg-primary-950 lg:min-h-screen">
+          <HeroSlider
+            images={LOGIN_HERO_IMAGES}
+            showControls={false}
+            sizes="(min-width: 1024px) 54vw, 100vw"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-primary-950/85 via-primary-950/25 to-primary-950/10"
+          />
+          <div className="absolute left-8 top-8 hidden items-center gap-3 text-white lg:flex">
+            <RcaLogo tone="onDark" />
+            <span className="leading-tight">
+              <span className="block font-bold">Rwanda Cricket</span>
+              <span className="block text-sm text-primary-100">Association</span>
+            </span>
           </div>
-        </div>
-      </div>
-
-      {/* Sign-in card */}
-      <div className="flex items-center justify-center px-4 py-10 sm:px-8">
-        <div className="w-full max-w-md rounded-3xl border border-border bg-surface p-6 shadow-2xl sm:p-8 lg:-ml-20">
-          {/* Mobile banner */}
-          <div className="relative mb-8 h-44 overflow-hidden rounded-2xl lg:hidden">
-            <Image
-              src="/images/login-team.jpg"
-              alt=""
-              fill
-              fetchPriority="high"
-              sizes="(max-width: 640px) calc(100vw - 32px), 448px"
-              className="object-cover"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t from-primary-950/80 to-transparent"
-            />
-            <div className="absolute inset-0 flex flex-col items-center justify-end pb-4 text-white">
-              <RcaLogo tone="onDark" />
-              <p className="mt-2 text-sm font-semibold">{ORGANISATION_NAME}</p>
+          <div className="absolute inset-x-4 bottom-5 flex flex-col items-center text-center text-white lg:hidden">
+            <RcaLogo tone="onDark" />
+            <p className="mt-2 text-sm font-semibold">{ORGANISATION_NAME}</p>
+          </div>
+          <div className="absolute inset-x-8 bottom-10 hidden text-white lg:block">
+            <h2 className="text-3xl font-extrabold italic leading-tight xl:text-4xl">
+              Together for a stronger cricket in{' '}
+              <span className="text-amber-400">Rwanda</span>
+            </h2>
+            <div className="mt-8 flex flex-wrap gap-8">
+              {[
+                { icon: Users, label: 'Efficient Management' },
+                { icon: BarChart3, label: 'Better Performance' },
+                { icon: Trophy, label: 'Growing Cricket' },
+              ].map((feature) => {
+                const Icon = feature.icon;
+                return (
+                  <div key={feature.label} className="flex items-center gap-2.5">
+                    <Icon className="h-6 w-6 text-amber-400" aria-hidden />
+                    <span className="text-sm font-medium leading-tight">{feature.label}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
+        </div>
+
+        <div className="flex items-center justify-center px-4 py-8 sm:px-8 lg:py-10">
+          <div className="w-full max-w-md rounded-3xl border border-border bg-surface p-6 shadow-2xl sm:p-8 lg:-ml-20">
 
           <h1 className="text-3xl font-extrabold">Welcome Back!</h1>
           <p className="mt-1 text-sm text-muted-foreground">Sign in to your RCA account</p>
