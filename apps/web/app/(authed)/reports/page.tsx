@@ -8,7 +8,7 @@ import { EmptyState, ErrorState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { hasPermission, requireUser } from '@/lib/auth';
+import { hasPermission, requirePagePermission } from '@/lib/auth';
 import { toAppError } from '@rca/shared';
 import { REPORT_MODULES, type ReportModule } from '@rca/types';
 import { reportQuerySchema } from '@rca/validation';
@@ -121,7 +121,7 @@ export default async function ReportsPage({
 }: {
   searchParams: Promise<{ module?: string; from?: string; to?: string }>;
 }) {
-  const user = await requireUser();
+  const user = await requirePagePermission('report.view');
   const params = await searchParams;
 
   if (!hasPermission(user.profile, 'report.view')) {

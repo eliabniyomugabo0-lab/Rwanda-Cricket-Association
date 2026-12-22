@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { hasPermission, requireUser } from '@/lib/auth';
+import { hasPermission, requirePagePermission } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { formatRelativeTime } from '@rca/shared';
 import type { Document, DocumentStatus, DocumentStep } from '@rca/types';
@@ -52,7 +52,7 @@ export default async function DocumentsPage({
 }: {
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const user = await requireUser();
+  const user = await requirePagePermission('documents.view');
   const params = await searchParams;
   const tab = (['overview', 'approvals', 'signing', 'mine'] as const).includes(
     (params.tab ?? 'overview') as never,

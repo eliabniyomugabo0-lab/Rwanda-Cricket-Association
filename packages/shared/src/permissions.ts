@@ -136,13 +136,19 @@ export function canActOnTask(params: {
   role: SystemRole;
   isCreator: boolean;
   isAssignee: boolean;
+  permissions?: readonly PermissionCode[];
 }): boolean {
-  const { role, isCreator, isAssignee } = params;
-  if (roleHasPermission(role, 'task.update_any')) return true;
+  const { role, isCreator, isAssignee, permissions } = params;
+  const canUpdateAny = permissions
+    ? permissionGranted(permissions, 'task.update_any')
+    : roleHasPermission(role, 'task.update_any');
+  if (canUpdateAny) return true;
   return isCreator || isAssignee;
 }
 
 /** Only reviewers (ops manager+, or the reviewer role) may approve/reject. */
-export function canReviewTask(role: SystemRole): boolean {
-  return roleHasPermission(role, 'task.review');
+export function canReviewTask(role: SystemRole, permissions?: readonly PermissionCode[]): boolean {
+  return permissions
+    ? permissionGranted(permissions, 'task.review')
+    : roleHasPermission(role, 'task.review');
 }

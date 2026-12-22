@@ -1,7 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import type { Profile } from '@rca/types';
+import { isPermissionCode, type PermissionCode } from '@rca/shared';
 import { getSupabase } from './supabase';
+
+export interface MobileProfile extends Profile {
+  effective_permissions: PermissionCode[];
+}
 
 /**
  * Authentication context for the mobile app.
@@ -14,7 +19,7 @@ import { getSupabase } from './supabase';
 export interface AuthContextValue {
   session: Session | null;
   user: User | null;
-  profile: Profile | null;
+  profile: MobileProfile | null;
   /** True until the initial session restore completes. */
   initializing: boolean;
   signIn: (email: string, password: string) => Promise<string | null>;
@@ -28,7 +33,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const supabase = getSupabase();
 
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profile, setProfile] = useState<MobileProfile | null>(null);
   const [initializing, setInitializing] = useState(true);
 
   const loadProfile = useCallback(
@@ -42,7 +47,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .select('*')
         .eq('id', userId)
         .maybeSingle();
-      setProfile((data as Profile | null) ?? null);
+      if (!data) {
+        setProfile(null);
+        return;
+      }
+
+      const { data: roleData, error: roleError } = await supabase
+        .from('roles')
+        .select('role_permissions(permission:permissions(code))')
+        .eq('name', data.role)
+        .maybeSingle();
+      const effectivePermissions: PermissionCode[] = roleError
+        ? []
+        : ((roleData?.role_permissions ?? []) as {
+            permission: { code: string }[] | { code: string } | null;
+          }[])
+            .flatMap((grant) =>
+              Array.isArray(grant.permission)
+                ? grant.permission.map((permission) => permission.code)
+                : grant.permission
+                  ? [grant.permission.code]
+                  : [],
+            )
+            .filter(isPermissionCode);
+
+      setProfile({ ...data, effective_permissions: effectivePermissions } as MobileProfile);
     },
     [supabase],
   );

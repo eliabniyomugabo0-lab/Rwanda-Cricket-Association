@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
-import { hasPermission, requireUser } from '@/lib/auth';
+import { hasPermission, requirePagePermission } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { DepartmentDirectory, type DepartmentListRow } from './department-directory';
 import type { ProfileOption } from './department-form';
@@ -18,7 +18,7 @@ export default async function DepartmentsPage({
 }: {
   searchParams: Promise<{ q?: string; page?: string }>;
 }) {
-  const user = await requireUser();
+  const user = await requirePagePermission('department.view');
   const params = await searchParams;
 
   const canView = hasPermission(user.profile, 'department.view');

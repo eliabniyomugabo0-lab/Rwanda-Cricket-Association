@@ -48,9 +48,15 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const effectivePermissions: PermissionCode[] = roleError
     ? []
     : ((roleData?.role_permissions ?? []) as {
-        permission: { code: string } | null;
+        permission: { code: string }[] | { code: string } | null;
       }[])
-        .flatMap((grant) => (grant.permission ? [grant.permission.code] : []))
+        .flatMap((grant) =>
+          Array.isArray(grant.permission)
+            ? grant.permission.map((permission) => permission.code)
+            : grant.permission
+              ? [grant.permission.code]
+              : [],
+        )
         .filter(isPermissionCode);
 
   return {
@@ -96,4 +102,17 @@ export async function requirePermission(permission: PermissionCode): Promise<Ses
 /** Non-throwing permission probe for rendering conditional UI. */
 export function hasPermission(profile: AuthorizedProfile, permission: PermissionCode): boolean {
   return permissionGranted(profile.effective_permissions, permission);
+}
+
+/**
+ * Route-level permission guard for server-rendered pages.
+ * Mutations remain protected by requirePermission and RLS; this helper only
+ * prevents unauthorized users from rendering a restricted direct URL.
+ */
+export async function requirePagePermission(permission: PermissionCode): Promise<SessionUser> {
+  const user = await requireUser();
+  if (!hasPermission(user.profile, permission)) {
+    redirect('/dashboard?reason=permission_denied');
+  }
+  return user;
 }

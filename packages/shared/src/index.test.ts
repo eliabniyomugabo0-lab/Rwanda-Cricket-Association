@@ -137,6 +137,12 @@ describe('RBAC (FR-01 / FR-06)', () => {
     expect(canActOnTask({ role: 'operations_manager', isCreator: false, isAssignee: false })).toBe(true);
   });
 
+  it('uses database-backed task grants when provided', () => {
+    expect(canActOnTask({ role: 'staff', isCreator: false, isAssignee: false, permissions: ['task.update_any'] })).toBe(true);
+    expect(canReviewTask('staff', ['task.review'])).toBe(true);
+    expect(canReviewTask('operations_manager', [])).toBe(false);
+  });
+
   it('grants external users no permissions', () => {
     expect(roleHasPermission('external_user', 'task.view')).toBe(false);
   });

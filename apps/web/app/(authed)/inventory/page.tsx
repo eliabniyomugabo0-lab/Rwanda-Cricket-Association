@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/feedback';
-import { hasPermission, requireUser } from '@/lib/auth';
+import { hasPermission, requirePagePermission } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { INVENTORY_CONDITIONS, type InventoryCondition } from '@rca/types';
 import { InventoryDirectory, type InventoryItemRow } from './inventory-directory';
@@ -37,7 +37,7 @@ export default async function InventoryPage({
     itemId?: string;
   }>;
 }) {
-  const user = await requireUser();
+  const user = await requirePagePermission('inventory.view');
   const params = await searchParams;
 
   const canView = hasPermission(user.profile, 'inventory.view');

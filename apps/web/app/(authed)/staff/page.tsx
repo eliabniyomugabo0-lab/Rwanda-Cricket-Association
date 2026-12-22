@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { hasPermission, requireUser } from '@/lib/auth';
+import { hasPermission, requirePagePermission } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import type { Profile } from '@rca/types';
 import { StaffDirectory } from './staff-directory';
@@ -18,7 +18,7 @@ export default async function StaffPage({
 }: {
   searchParams: Promise<{ q?: string; page?: string; status?: string; role?: string; employmentStatus?: string; position?: string }>;
 }) {
-  const user = await requireUser();
+  const user = await requirePagePermission('staff.view');
   const params = await searchParams;
 
   const canView = hasPermission(user.profile, 'staff.view');

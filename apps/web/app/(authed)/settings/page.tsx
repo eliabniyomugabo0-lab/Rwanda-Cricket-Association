@@ -18,7 +18,7 @@ import {
 import { SYSTEM_ROLES } from '@rca/types';
 import { ChangePasswordForm } from './change-password-form';
 import { AppearanceSettings } from './appearance-settings';
-import { RolesTable, type RolePermissionsRow } from './roles-table';
+import { RolesTable, type PermissionRow, type RolePermissionsRow } from './roles-table';
 
 export const metadata = { title: 'Settings' };
 
@@ -66,6 +66,7 @@ export default async function SettingsPage({
 
   let department: { name: string; code: string } | null = null;
   let roles: RolePermissionsRow[] = [];
+  let permissions: PermissionRow[] = [];
   let rolesError: string | null = null;
 
   const supabase = await createClient();
@@ -80,17 +81,26 @@ export default async function SettingsPage({
   }
 
   if (canManageRoles && tab === 'roles') {
-    const { data, error } = await supabase
-      .from('roles')
-      .select(
-        `id, name, display_name, description,
-         role_permissions(permission:permissions(id, code, module, description))`,
-      )
-      .order('name');
+    const [{ data, error }, { data: permissionData, error: permissionError }] = await Promise.all([
+      supabase
+        .from('roles')
+        .select(
+          `id, name, display_name, description,
+           role_permissions(permission:permissions(id, code, module, description))`,
+        )
+        .order('name'),
+      supabase
+        .from('permissions')
+        .select('id, code, module, description')
+        .order('module')
+        .order('code'),
+    ]);
     if (error) rolesError = error.message;
+    if (!rolesError && permissionError) rolesError = permissionError.message;
     roles = ((data ?? []) as unknown as RolePermissionsRow[])
       .slice()
       .sort((a, b) => SYSTEM_ROLES.indexOf(a.name) - SYSTEM_ROLES.indexOf(b.name));
+    permissions = (permissionData ?? []) as PermissionRow[];
   }
 
   return (
@@ -207,7 +217,7 @@ export default async function SettingsPage({
               Permission codes are seeded by the database migrations; Row Level Security is the
               authoritative enforcement point.
             </p>
-            <RolesTable roles={roles} />
+            <RolesTable roles={roles} permissions={permissions} />
           </div>
         ))}
     </div>

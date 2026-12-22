@@ -15,10 +15,10 @@ import {
   allowedTransitions,
   canActOnTask,
   canReviewTask,
+  permissionGranted,
   formatDate,
   formatRelativeTime,
   isOverdue,
-  roleHasPermission,
 } from '@rca/shared';
 import type { Task, TaskStatus } from '@rca/types';
 
@@ -244,9 +244,14 @@ export default function TaskDetailScreen() {
 
   const isAssignee = assignees.some((row) => row.profile_id === profile.id);
   const isCreator = task.created_by === profile.id;
-  const canAct = canActOnTask({ role: profile.role, isCreator, isAssignee });
-  const canReview = canReviewTask(profile.role);
-  const canAssign = roleHasPermission(profile.role, 'task.assign');
+  const canAct = canActOnTask({
+    role: profile.role,
+    isCreator,
+    isAssignee,
+    permissions: profile.effective_permissions,
+  });
+  const canReview = canReviewTask(profile.role, profile.effective_permissions);
+  const canAssign = permissionGranted(profile.effective_permissions, 'task.assign');
   const transitions = canAct
     ? allowedTransitions(task.status as TaskStatus, canReview, canAssign).filter(
         // Assigning needs a people picker; the web app owns that flow.

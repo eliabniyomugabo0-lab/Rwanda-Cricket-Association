@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
-import { hasPermission, requireUser } from '@/lib/auth';
+import { hasPermission, requirePagePermission } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { uuidSchema } from '@rca/validation';
 import {
@@ -33,7 +33,7 @@ export default async function TasksPage({
     overdue?: string;
   }>;
 }) {
-  const user = await requireUser();
+  const user = await requirePagePermission('task.view');
   const params = await searchParams;
 
   const canView = hasPermission(user.profile, 'task.view');

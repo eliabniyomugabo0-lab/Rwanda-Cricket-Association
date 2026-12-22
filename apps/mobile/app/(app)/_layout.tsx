@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ColorValue } from 'react-native';
 import { useAuth } from '@/lib/auth';
 import { useRcaTheme } from '@/lib/theme-context';
+import { permissionGranted } from '@rca/shared';
 
 /**
  * `tabBarIcon` hands us React Navigation's wide `ColorValue`
@@ -52,6 +53,7 @@ export default function AppLayout() {
         name="tasks"
         options={{
           title: 'Tasks',
+          href: profile && permissionGranted(profile.effective_permissions, 'task.view') ? undefined : null,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="checkbox-outline" color={iconColor(color)} size={size} />
           ),
@@ -61,6 +63,7 @@ export default function AppLayout() {
         name="inventory"
         options={{
           title: 'Inventory',
+          href: profile && permissionGranted(profile.effective_permissions, 'inventory.view') ? undefined : null,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="cube-outline" color={iconColor(color)} size={size} />
           ),

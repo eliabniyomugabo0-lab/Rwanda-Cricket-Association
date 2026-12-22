@@ -202,6 +202,7 @@ export async function updateTaskStatusAction(
         role: user.profile.role,
         isCreator: task.created_by === user.id,
         isAssignee: await isAssigneeOf(supabase, taskId, user.id),
+        permissions: user.profile.effective_permissions,
       });
       if (!canAct) return fail('Only the creator, an assignee or a manager can progress this task.');
     }
