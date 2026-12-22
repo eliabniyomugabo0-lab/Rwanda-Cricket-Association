@@ -120,6 +120,57 @@ export const approveTransactionSchema = z.object({
 });
 export type ApproveTransactionInput = z.infer<typeof approveTransactionSchema>;
 
+export const createStockRequestSchema = z.object({
+  purpose: z.string().trim().min(3).max(2000),
+  neededBy: isoDateSchema.optional().or(z.literal('')),
+  items: z.array(z.object({
+    itemId: uuidSchema,
+    quantity: z.coerce.number().int().min(1).max(100000),
+    notes: z.string().trim().max(500).optional().or(z.literal('')),
+  })).min(1).max(50),
+}).superRefine((request, context) => {
+  const seen = new Set<string>();
+  request.items.forEach((item, index) => {
+    if (seen.has(item.itemId)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['items', index, 'itemId'],
+        message: 'Choose each item only once; combine its requested quantity.',
+      });
+    }
+    seen.add(item.itemId);
+  });
+});
+export type CreateStockRequestInput = z.infer<typeof createStockRequestSchema>;
+
+export const decideStockRequestSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
+  notes: z.string().trim().max(1000).optional().or(z.literal('')),
+  approvedItems: z.array(z.object({
+    requestItemId: uuidSchema,
+    quantity: z.coerce.number().int().min(0).max(100000),
+  })).max(50).default([]),
+}).superRefine((decision, context) => {
+  if (decision.decision === 'reject' && (decision.notes?.trim().length ?? 0) < 2) {
+    context.addIssue({ code: 'custom', path: ['notes'], message: 'Give a reason for rejection.' });
+  }
+  if (decision.decision === 'approve' && !decision.approvedItems.some((item) => item.quantity > 0)) {
+    context.addIssue({ code: 'custom', path: ['approvedItems'], message: 'Approve at least one unit.' });
+  }
+});
+export type DecideStockRequestInput = z.infer<typeof decideStockRequestSchema>;
+
+export const prepareStockIssueSchema = z.object({
+  requestItemId: uuidSchema,
+  quantity: z.coerce.number().int().min(1).max(100000),
+});
+export type PrepareStockIssueInput = z.infer<typeof prepareStockIssueSchema>;
+
+export const cancelStockRequestSchema = z.object({
+  reason: z.string().trim().min(2).max(500),
+});
+export type CancelStockRequestInput = z.infer<typeof cancelStockRequestSchema>;
+
 export const itemListQuerySchema = paginationSchema.merge(sortSchema).extend({
   search: z.string().trim().max(100).optional(),
   categoryId: uuidSchema.optional(),

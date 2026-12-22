@@ -17,6 +17,7 @@ import {
   wouldGoNegative,
   roleHasPermission,
   permissionGranted,
+  isPermissionCode,
   canReviewTask,
   canActOnTask,
   canTransitionDocument,
@@ -112,6 +113,12 @@ describe('inventory rules (FR-05)', () => {
 });
 
 describe('RBAC (FR-01 / FR-06)', () => {
+  it('recognises inventory workflow grants from the database catalogue', () => {
+    expect(isPermissionCode('inventory.request.create')).toBe(true);
+    expect(isPermissionCode('inventory.audit.manage')).toBe(true);
+    expect(isPermissionCode('inventory.unknown')).toBe(false);
+  });
+
   it('uses the effective permission grants supplied for the current role', () => {
     expect(permissionGranted(['staff.view', 'task.review'], 'task.review')).toBe(true);
     expect(permissionGranted(['staff.view'], 'task.review')).toBe(false);

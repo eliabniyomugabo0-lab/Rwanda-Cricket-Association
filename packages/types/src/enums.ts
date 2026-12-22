@@ -173,8 +173,26 @@ export const NOTIFICATION_TYPES = [
   'maintenance_update',
   'announcement',
   'system',
+  'document_review_required',
+  'document_changes_requested',
+  'document_rejected',
+  'document_signed',
+  'document_issued',
+  'document_revoked',
+  'security_alert',
+  'staff_profile_created',
+  'staff_profile_updated',
+  'inventory_request_submitted',
+  'inventory_request_approved',
+  'inventory_request_rejected',
+  'event_created',
+  'event_updated',
+  'connect_message',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+export const NOTIFICATION_PRIORITIES = ['critical', 'high', 'normal', 'low'] as const;
+export type NotificationPriority = (typeof NOTIFICATION_PRIORITIES)[number];
 
 export const ANNOUNCEMENT_AUDIENCES = ['all', 'department'] as const;
 export type AnnouncementAudience = (typeof ANNOUNCEMENT_AUDIENCES)[number];

@@ -9,6 +9,11 @@ import {
   createStaffSchema,
   createTaskSchema,
   createTransactionSchema,
+  createStockRequestSchema,
+  decideStockRequestSchema,
+  prepareStockIssueSchema,
+  cancelStockRequestSchema,
+  notificationPreferenceSchema,
   createAnnouncementSchema,
   documentMetaSchema,
   educationSchema,
@@ -109,6 +114,43 @@ describe('createTransactionSchema (FR-05)', () => {
       requiresApproval: false,
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('stock request workflow schemas (FR-05)', () => {
+  const itemId = '3f8b1c9e-0000-4000-8000-000000000001';
+  const requestItemId = '3f8b1c9e-0000-4000-8000-000000000002';
+
+  it('requires a valid line and prevents duplicate item lines', () => {
+    const base = { purpose: 'Training equipment', items: [{ itemId, quantity: 2 }] };
+    expect(createStockRequestSchema.safeParse(base).success).toBe(true);
+    expect(createStockRequestSchema.safeParse({
+      ...base,
+      items: [...base.items, { itemId, quantity: 1 }],
+    }).success).toBe(false);
+    expect(createStockRequestSchema.safeParse({ ...base, items: [] }).success).toBe(false);
+  });
+
+  it('requires a reason to reject and some approved quantity to approve', () => {
+    expect(decideStockRequestSchema.safeParse({ decision: 'reject', notes: '' }).success).toBe(false);
+    expect(decideStockRequestSchema.safeParse({ decision: 'approve', approvedItems: [] }).success).toBe(false);
+    expect(decideStockRequestSchema.safeParse({
+      decision: 'approve',
+      approvedItems: [{ requestItemId, quantity: 1 }],
+    }).success).toBe(true);
+  });
+
+  it('requires positive issue quantity and a cancellation reason', () => {
+    expect(prepareStockIssueSchema.safeParse({ requestItemId, quantity: 0 }).success).toBe(false);
+    expect(cancelStockRequestSchema.safeParse({ reason: 'duplicate' }).success).toBe(true);
+    expect(cancelStockRequestSchema.safeParse({ reason: ' ' }).success).toBe(false);
+  });
+});
+
+describe('notification preference schema (FR-07)', () => {
+  it('accepts known events and rejects unknown event keys', () => {
+    expect(notificationPreferenceSchema.safeParse({ eventKey: 'inventory_low_stock', enabled: false }).success).toBe(true);
+    expect(notificationPreferenceSchema.safeParse({ eventKey: 'not_a_notification', enabled: false }).success).toBe(false);
   });
 });
 

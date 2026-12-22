@@ -278,6 +278,7 @@ export function toNotificationDTO(row: Notification): NotificationDTO {
   return {
     id: row.id,
     type: row.type,
+    priority: row.priority ?? 'normal',
     title: row.title,
     body: row.body,
     link: row.link,

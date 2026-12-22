@@ -34,6 +34,10 @@ export const PERMISSIONS = {
   INVENTORY_MANAGE: 'inventory.manage',
   INVENTORY_TRANSACTIONS: 'inventory.transaction',
   INVENTORY_APPROVE: 'inventory.approve',
+  INVENTORY_REQUEST_CREATE: 'inventory.request.create',
+  INVENTORY_SUPPLIER_MANAGE: 'inventory.supplier.manage',
+  INVENTORY_AUDIT_MANAGE: 'inventory.audit.manage',
+  INVENTORY_PURCHASE_MANAGE: 'inventory.purchase.manage',
   /* facilities */
   FACILITY_VIEW: 'facility.view',
   FACILITY_MANAGE: 'facility.manage',
@@ -58,6 +62,9 @@ export const PERMISSIONS = {
   DOCUMENTS_VERIFY: 'documents.verify',
   DOCUMENTS_CONFIGURE: 'documents.configure',
   DOCUMENTS_CONFIDENTIAL: 'documents.confidential',
+  /* notifications */
+  NOTIFICATIONS_CONFIGURE: 'notifications.configure',
+  NOTIFICATIONS_MONITOR: 'notifications.monitor',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -75,23 +82,27 @@ export const ROLE_PERMISSIONS: Record<SystemRole, PermissionCode[]> = {
     'department.view', 'department.manage',
     'task.view', 'task.create', 'task.assign', 'task.update_any', 'task.review', 'task.delete',
     'inventory.view', 'inventory.manage', 'inventory.transaction', 'inventory.approve',
+    'inventory.request.create', 'inventory.supplier.manage', 'inventory.audit.manage', 'inventory.purchase.manage',
     'facility.view', 'facility.manage', 'maintenance.report', 'maintenance.manage',
     'event.view', 'event.manage', 'announcement.create',
     'report.view', 'report.export', 'audit.view',
     'settings.manage', 'user.roles.manage',
     'documents.view', 'documents.create', 'documents.approve', 'documents.sign',
     'documents.verify', 'documents.configure', 'documents.confidential',
+    'notifications.configure', 'notifications.monitor',
   ],
   association_management: [
-    'staff.view', 'department.view', 'task.view', 'inventory.view', 'facility.view',
+    'staff.view', 'department.view', 'task.view', 'inventory.view', 'inventory.request.create', 'facility.view',
     'event.view', 'announcement.create', 'report.view', 'report.export', 'audit.view',
     'staff.corrections.review',
     'documents.view', 'documents.create',
+    'notifications.monitor',
   ],
   operations_manager: [
     'staff.view', 'department.view',
     'task.view', 'task.create', 'task.assign', 'task.update_any', 'task.review',
     'inventory.view', 'inventory.manage', 'inventory.transaction', 'inventory.approve',
+    'inventory.request.create', 'inventory.supplier.manage', 'inventory.audit.manage', 'inventory.purchase.manage',
     'facility.view', 'facility.manage', 'maintenance.report', 'maintenance.manage',
     'event.view', 'event.manage', 'announcement.create',
     'report.view', 'report.export',
@@ -100,12 +111,12 @@ export const ROLE_PERMISSIONS: Record<SystemRole, PermissionCode[]> = {
   department_head: [
     'staff.view', 'department.view',
     'task.view', 'task.create', 'task.assign',
-    'inventory.view', 'facility.view', 'maintenance.report',
+    'inventory.view', 'inventory.request.create', 'facility.view', 'maintenance.report',
     'event.view', 'report.view',
     'documents.view', 'documents.create', 'documents.approve', 'documents.sign',
   ],
   staff: [
-    'staff.view', 'department.view', 'task.view', 'inventory.view',
+    'staff.view', 'department.view', 'task.view', 'inventory.view', 'inventory.request.create',
     'facility.view', 'maintenance.report', 'event.view',
     'documents.view',
   ],

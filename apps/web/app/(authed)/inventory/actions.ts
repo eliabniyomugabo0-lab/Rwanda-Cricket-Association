@@ -20,6 +20,10 @@ import { createClient } from '@/lib/supabase/server';
 import type { ZodType } from 'zod';
 import {
   approveTransactionSchema,
+  cancelStockRequestSchema,
+  createStockRequestSchema,
+  decideStockRequestSchema,
+  prepareStockIssueSchema,
   createItemSchema,
   createTransactionSchema,
   updateItemSchema,
@@ -253,7 +257,7 @@ export async function approveTransactionAction(
 
     const { data: transaction, error: readError } = await supabase
       .from('inventory_transactions')
-      .select('id, status, item_id, notes')
+      .select('id, status, item_id, notes, type, stock_request_item_id')
       .eq('id', transactionId)
       .maybeSingle();
 
@@ -261,6 +265,20 @@ export async function approveTransactionAction(
     if (!transaction) return fail('That transaction no longer exists.');
     if (transaction.status !== 'pending') {
       return fail('This transaction has already been decided.');
+    }
+    if (transaction.type === 'issuance' && transaction.stock_request_item_id) {
+      return fail(
+        decision === 'approve'
+          ? 'The named recipient must confirm receipt of a prepared request issue.'
+          : 'The stock officer who prepared this issue must cancel it with a reason.',
+      );
+    }
+    if (
+      decision === 'approve' &&
+      transaction.type === 'issuance' &&
+      !transaction.stock_request_item_id
+    ) {
+      return fail('This legacy issue has no approved stock request. Reject it and create a stock request instead.');
     }
 
     const payload: Record<string, unknown> = {
@@ -294,5 +312,148 @@ export async function approveTransactionAction(
     return succeed(transaction.id);
   } catch (error) {
     return toFailure(error, 'Could not decide the transaction. Please try again.');
+  }
+}
+
+export async function createStockRequestAction(input: unknown): Promise<ActionResult> {
+  try {
+    await requirePermission('inventory.request.create');
+    const parsed = validate(createStockRequestSchema, input);
+    if (!parsed.ok) return parsed.result;
+
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc('create_inventory_stock_request', {
+      p_purpose: parsed.value.purpose,
+      p_needed_by: parsed.value.neededBy || null,
+      p_department_id: null,
+      p_items: parsed.value.items.map((item) => ({
+        item_id: item.itemId,
+        variant_id: null,
+        quantity: item.quantity,
+        notes: item.notes || null,
+      })),
+    });
+    if (error) return fail(error.message || 'Could not submit the stock request.');
+
+    revalidatePath('/inventory');
+    revalidatePath('/inventory/requests');
+    return succeed(String(data));
+  } catch (error) {
+    return toFailure(error, 'Could not submit the stock request.');
+  }
+}
+
+export async function decideStockRequestAction(
+  requestId: string,
+  input: unknown,
+): Promise<ActionResult> {
+  try {
+    await requirePermission('inventory.approve');
+    const parsed = validate(decideStockRequestSchema, input);
+    if (!parsed.ok) return parsed.result;
+
+    const supabase = await createClient();
+    const { error } = await supabase.rpc('decide_inventory_stock_request', {
+      p_request_id: requestId,
+      p_decision: parsed.value.decision,
+      p_notes: parsed.value.notes || null,
+      p_approved_items: parsed.value.approvedItems.map((item) => ({
+        request_item_id: item.requestItemId,
+        quantity: item.quantity,
+      })),
+    });
+    if (error) return fail(error.message || 'Could not decide the stock request.');
+
+    revalidatePath('/inventory');
+    revalidatePath('/inventory/requests');
+    return succeed(requestId);
+  } catch (error) {
+    return toFailure(error, 'Could not decide the stock request.');
+  }
+}
+
+export async function prepareStockIssueAction(input: unknown): Promise<ActionResult> {
+  try {
+    await requirePermission('inventory.transaction');
+    const parsed = validate(prepareStockIssueSchema, input);
+    if (!parsed.ok) return parsed.result;
+
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc('prepare_inventory_stock_issue', {
+      p_request_item_id: parsed.value.requestItemId,
+      p_quantity: parsed.value.quantity,
+    });
+    if (error) return fail(error.message || 'Could not prepare the issue.');
+
+    revalidatePath('/inventory');
+    revalidatePath('/inventory/requests');
+    return succeed(String(data));
+  } catch (error) {
+    return toFailure(error, 'Could not prepare the stock issue.');
+  }
+}
+
+export async function confirmStockReceiptAction(transactionId: string): Promise<ActionResult> {
+  try {
+    await requirePermission('inventory.view');
+    const supabase = await createClient();
+    const { error } = await supabase.rpc('confirm_inventory_stock_receipt', {
+      p_transaction_id: transactionId,
+    });
+    if (error) return fail(error.message || 'Could not confirm receipt.');
+
+    revalidatePath('/inventory');
+    revalidatePath('/inventory/requests');
+    return succeed(transactionId);
+  } catch (error) {
+    return toFailure(error, 'Could not confirm receipt.');
+  }
+}
+
+export async function cancelPreparedStockIssueAction(
+  transactionId: string,
+  input: unknown,
+): Promise<ActionResult> {
+  try {
+    await requirePermission('inventory.transaction');
+    const parsed = validate(cancelStockRequestSchema, input);
+    if (!parsed.ok) return parsed.result;
+
+    const supabase = await createClient();
+    const { error } = await supabase.rpc('cancel_inventory_prepared_issue', {
+      p_transaction_id: transactionId,
+      p_reason: parsed.value.reason,
+    });
+    if (error) return fail(error.message || 'Could not cancel the prepared issue.');
+
+    revalidatePath('/inventory');
+    revalidatePath('/inventory/requests');
+    return succeed(transactionId);
+  } catch (error) {
+    return toFailure(error, 'Could not cancel the prepared issue.');
+  }
+}
+
+export async function cancelStockRequestAction(
+  requestId: string,
+  input: unknown,
+): Promise<ActionResult> {
+  try {
+    await requirePermission('inventory.request.create');
+    const parsed = validate(cancelStockRequestSchema, input);
+    if (!parsed.ok) return parsed.result;
+
+    const supabase = await createClient();
+    const { error } = await supabase.rpc('cancel_inventory_stock_request', {
+      p_request_id: requestId,
+      p_reason: parsed.value.reason,
+    });
+    if (error) return fail(error.message || 'Could not cancel the stock request.');
+
+    revalidatePath('/inventory');
+    revalidatePath('/inventory/requests');
+    return succeed(requestId);
+  } catch (error) {
+    return toFailure(error, 'Could not cancel the stock request.');
   }
 }

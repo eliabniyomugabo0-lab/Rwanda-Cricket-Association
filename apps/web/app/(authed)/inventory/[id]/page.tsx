@@ -112,7 +112,7 @@ export default async function InventoryItemPage({
   const canManage = hasPermission(user.profile, 'inventory.manage');
 
   const pending: PendingTransaction[] = transactions
-    .filter((row) => row.status === 'pending')
+    .filter((row) => row.status === 'pending' && row.type !== 'issuance')
     .map((row) => ({ id: row.id, type: row.type, quantity: row.quantity, notes: row.notes }));
 
   const lowStock = item.minimum_stock > 0 && item.quantity <= item.minimum_stock;

@@ -35,6 +35,7 @@ import type {
   MaintenanceStatus,
   MaritalStatus,
   NotificationType,
+  NotificationPriority,
   PositionStatus,
   SignatureMethod,
   SignaturePlacement,
@@ -640,6 +641,7 @@ export interface Notification {
   id: UUID;
   user_id: UUID;
   type: NotificationType;
+  priority: NotificationPriority;
   title: string;
   body: string | null;
   /** In-app route the notification opens. */

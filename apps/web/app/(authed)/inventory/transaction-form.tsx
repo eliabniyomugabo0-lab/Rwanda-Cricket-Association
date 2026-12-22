@@ -3,6 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import type { z } from 'zod';
@@ -176,7 +177,7 @@ export function TransactionForm({
                   );
                 }}
               >
-                {INVENTORY_TRANSACTION_TYPES.map((movementType) => (
+                {INVENTORY_TRANSACTION_TYPES.filter((movementType) => movementType !== 'issuance').map((movementType) => (
                   <option key={movementType} value={movementType}>
                     {INVENTORY_TRANSACTION_LABELS[movementType]}
                   </option>
@@ -266,6 +267,14 @@ export function TransactionForm({
               </Field>
             )}
           </div>
+
+          <p className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-sm text-muted-foreground">
+            Stock issues must be requested and approved before preparation.{' '}
+            <Link href="/inventory/requests?new=1" className="font-medium text-primary underline underline-offset-2">
+              Create a stock request
+            </Link>
+            .
+          </p>
 
           <Field
             id="notes"

@@ -17,3 +17,4 @@ export * from './facilities';
 export * from './events';
 export * from './reports';
 export * from './documents';
+export * from './notifications';

@@ -234,6 +234,7 @@ export interface EventDTO {
 export interface NotificationDTO {
   id: string;
   type: Notification['type'];
+  priority: Notification['priority'];
   title: string;
   body: string | null;
   link: string | null;

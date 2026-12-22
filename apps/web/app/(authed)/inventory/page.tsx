@@ -9,6 +9,7 @@ import { hasPermission, requirePagePermission } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { INVENTORY_CONDITIONS, type InventoryCondition } from '@rca/types';
 import { InventoryDirectory, type InventoryItemRow } from './inventory-directory';
+import { InventoryDashboard } from './inventory-dashboard';
 import type { CategoryOption } from './item-form';
 import type { RecipientOption, TransactionItemOption } from './transaction-form';
 
@@ -68,6 +69,8 @@ export default async function InventoryPage({
 
   const canManage = hasPermission(user.profile, 'inventory.manage');
   const canTransact = hasPermission(user.profile, 'inventory.transaction');
+  const canApprove = hasPermission(user.profile, 'inventory.approve');
+  const canRequest = hasPermission(user.profile, 'inventory.request.create');
 
   // The create and movement dialogs live inside the directory, so it has to
   // stay mounted while a deep link asks for one — even with an empty list.
@@ -88,6 +91,14 @@ export default async function InventoryPage({
                 </Button>
               </Link>
             )}
+            {canRequest && (
+              <Link href="/inventory/requests?new=1">
+                <Button variant="outline">
+                  <Package className="h-4 w-4" aria-hidden />
+                  New stock request
+                </Button>
+              </Link>
+            )}
             {canManage && (
               <Link href="/inventory?new=1">
                 <Button>
@@ -98,6 +109,14 @@ export default async function InventoryPage({
             )}
           </>
         }
+      />
+
+      <InventoryDashboard
+        canApprove={canApprove}
+        canManage={canManage}
+        canRequest={canRequest}
+        canTransact={canTransact}
+        canViewReports={hasPermission(user.profile, 'report.view')}
       />
 
       <Card>

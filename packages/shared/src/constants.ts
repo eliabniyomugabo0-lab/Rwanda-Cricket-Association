@@ -172,6 +172,21 @@ export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
   maintenance_update: 'Maintenance update',
   announcement: 'Announcement',
   system: 'System',
+  document_review_required: 'Document review required',
+  document_changes_requested: 'Document changes requested',
+  document_rejected: 'Document rejected',
+  document_signed: 'Document signed',
+  document_issued: 'Document issued',
+  document_revoked: 'Document revoked',
+  security_alert: 'Security alert',
+  staff_profile_created: 'Staff profile created',
+  staff_profile_updated: 'Staff profile updated',
+  inventory_request_submitted: 'Stock request submitted',
+  inventory_request_approved: 'Stock request approved',
+  inventory_request_rejected: 'Stock request rejected',
+  event_created: 'Event scheduled',
+  event_updated: 'Event updated',
+  connect_message: 'New RCA Connect message',
 };
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
