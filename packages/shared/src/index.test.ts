@@ -196,9 +196,24 @@ describe('document workflow state machine (DMS)', () => {
     expect(deriveDocumentStatus(done)).toBe('fully_signed');
   });
 
-  it('allows issued → revoked/superseded only', () => {
+  it('keeps issuance as a final action after all required review and signing steps', () => {
+    const steps = [
+      step({ seq: 1, kind: 'review', status: 'approved' }),
+      step({ seq: 2, kind: 'sign', status: 'signed' }),
+      step({ seq: 3, kind: 'issue' }),
+    ];
+
+    expect(deriveDocumentStatus(steps)).toBe('fully_signed');
+    expect(isStepUnlocked(steps, steps[2]!)).toBe(true);
+  });
+
+  it('allows revocation only after issuance and cancellation before issuance', () => {
     expect(canTransitionDocument('issued', 'revoked')).toBe(true);
     expect(canTransitionDocument('issued', 'superseded')).toBe(true);
+    expect(canTransitionDocument('fully_signed', 'cancelled')).toBe(true);
+    expect(canTransitionDocument('fully_signed', 'revoked')).toBe(false);
+    expect(canTransitionDocument('revoked', 'superseded')).toBe(false);
+    expect(canTransitionDocument('partially_signed', 'changes_requested')).toBe(true);
     expect(canTransitionDocument('issued', 'draft')).toBe(false);
     expect(canTransitionDocument('cancelled', 'draft')).toBe(false);
   });

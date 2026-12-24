@@ -51,7 +51,12 @@ const EVENT_TYPES: NotificationType[] = ['event_created', 'event_updated'];
 const CONNECT_TYPES: NotificationType[] = ['connect_message'];
 const SECURITY_TYPES: NotificationType[] = ['security_alert'];
 const ANNOUNCEMENT_TYPES: NotificationType[] = ['announcement'];
-const OTHER_TYPES: NotificationType[] = ['maintenance_update', 'staff_profile_created', 'staff_profile_updated'];
+const OTHER_TYPES: NotificationType[] = [
+  'maintenance_update',
+  'staff_profile_created',
+  'staff_profile_updated',
+  'communication_message',
+];
 
 const TABS = [
   { id: 'all', label: 'All', icon: Bell },
@@ -98,6 +103,7 @@ function categoryFor(type: NotificationType): string {
   if (type.startsWith('event_')) return 'Events & Scheduling';
   if (type === 'announcement') return 'Announcements';
   if (type === 'connect_message') return 'RCA Connect';
+  if (type === 'communication_message') return 'Communication Center';
   if (type === 'security_alert') return 'Security Alerts';
   if (type === 'system') return 'System';
   return 'Other Notifications';

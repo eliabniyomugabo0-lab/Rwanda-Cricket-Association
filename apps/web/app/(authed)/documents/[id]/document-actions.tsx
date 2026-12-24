@@ -2,6 +2,7 @@
 
 import {
   CheckCircle2,
+  Download,
   Eye,
   FileWarning,
   Lock,
@@ -41,6 +42,7 @@ import {
   revokeDocumentAction,
   signDocumentAction,
   submitDocumentAction,
+  verifyDocumentVersionIntegrityAction,
 } from '../actions';
 
 export interface EnrichedStep extends DocumentStep {
@@ -67,6 +69,8 @@ export function DocumentActions({
   canIssue,
   canCancel,
   canRevoke,
+  canCreateCorrection,
+  canVerifyIntegrity,
   canUploadAttachments,
 }: {
   document: { id: string; title: string; status: DocumentStatus; author_id: string | null };
@@ -80,6 +84,8 @@ export function DocumentActions({
   canIssue: boolean;
   canCancel: boolean;
   canRevoke: boolean;
+  canCreateCorrection: boolean;
+  canVerifyIntegrity: boolean;
   canUploadAttachments: boolean;
 }) {
   const router = useRouter();
@@ -92,6 +98,13 @@ export function DocumentActions({
   const [attFile, setAttFile] = useState<File | null>(null);
   const [attBusy, setAttBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [integrityResult, setIntegrityResult] = useState<{
+    versionId: string;
+    matches: boolean;
+    expectedHash: string | null;
+    actualHash: string;
+  } | null>(null);
+  const [verifyingVersionId, setVerifyingVersionId] = useState<string | null>(null);
 
   const run = async (fn: () => Promise<{ ok: boolean; error?: { message: string } }>, success: string) => {
     setBusy(true);
@@ -116,6 +129,29 @@ export function DocumentActions({
       return;
     }
     window.open(result.data.url, '_blank', 'noopener,noreferrer');
+  };
+
+  const onDownload = async (versionId: string) => {
+    setError(null);
+    const result = await getDocumentVersionUrlAction(versionId, true);
+    if (!result.ok || !result.data?.url) {
+      setError(result.error?.message ?? 'Could not download the document.');
+      return;
+    }
+    window.open(result.data.url, '_blank', 'noopener,noreferrer');
+  };
+
+  const onVerifyIntegrity = async (versionId: string) => {
+    setError(null);
+    setIntegrityResult(null);
+    setVerifyingVersionId(versionId);
+    const result = await verifyDocumentVersionIntegrityAction(versionId);
+    setVerifyingVersionId(null);
+    if (!result.ok || !result.data) {
+      setError(result.error?.message ?? 'Could not verify the document hash.');
+      return;
+    }
+    setIntegrityResult({ versionId, ...result.data });
   };
 
   const onConfirm = async () => {
@@ -194,6 +230,16 @@ export function DocumentActions({
     window.open(result.data.url, '_blank', 'noopener,noreferrer');
   };
 
+  const onDownloadAttachment = async (id: string) => {
+    setError(null);
+    const result = await getAttachmentUrlAction(id, true);
+    if (!result.ok || !result.data?.url) {
+      setError(result.error?.message ?? 'Could not download the attachment.');
+      return;
+    }
+    window.open(result.data.url, '_blank', 'noopener,noreferrer');
+  };
+
   const stepStatusBadge = (step: EnrichedStep) => {
     switch (step.status) {
       case 'approved':
@@ -217,6 +263,16 @@ export function DocumentActions({
         <p role="alert" className="rounded-md border border-destructive-border bg-destructive-bg px-3 py-2 text-sm text-destructive">
           {error}
         </p>
+      )}
+      {canCreateCorrection && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => router.push(`/documents/new?replaces=${encodeURIComponent(document.id)}`)}
+        >
+          Create correction
+        </Button>
       )}
       {notice && (
         <p role="status" className="flex items-start gap-2 rounded-md border border-border bg-cricket-50 px-3 py-2 text-sm text-cricket-700 dark:bg-cricket-950 dark:text-cricket-300">
@@ -291,9 +347,33 @@ export function DocumentActions({
             <Button type="button" variant="outline" onClick={() => void onView(currentVersion.id)}>
               <Eye className="h-4 w-4" aria-hidden /> Preview current version
             </Button>
+            <Button type="button" variant="outline" onClick={() => void onDownload(currentVersion.id)}>
+              <Download className="h-4 w-4" aria-hidden /> Download
+            </Button>
+            {canVerifyIntegrity && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={verifyingVersionId === currentVersion.id}
+                loading={verifyingVersionId === currentVersion.id}
+                onClick={() => void onVerifyIntegrity(currentVersion.id)}
+              >
+                Verify SHA-256
+              </Button>
+            )}
             <p className="mt-2 text-xs text-muted-foreground">
               Opens through a short-lived signed link. The exact bytes shown are the version in force.
             </p>
+            {integrityResult?.versionId === currentVersion.id && (
+              <p
+                role="status"
+                className={`mt-2 break-all text-xs ${integrityResult.matches ? 'text-cricket-700 dark:text-cricket-300' : 'text-destructive'}`}
+              >
+                {integrityResult.matches ? 'Hash matches stored version.' : 'Hash mismatch: stored bytes have changed.'}
+                <span className="mt-1 block font-mono">Expected: {integrityResult.expectedHash ?? 'not recorded'}</span>
+                <span className="block font-mono">Actual: {integrityResult.actualHash}</span>
+              </p>
+            )}
           </CardContent>
         </Card>
       )}
@@ -325,8 +405,21 @@ export function DocumentActions({
                         {!step.required ? ' · optional' : ''}
                       </span>
                     </p>
-                    {stepStatusBadge(step)}
+                    {step.kind === 'issue' && step.status === 'approved'
+                      ? <Badge variant="success">Issued</Badge>
+                      : stepStatusBadge(step)}
                   </div>
+                  {step.kind === 'sign' && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Placement: {
+                        step.signature_placement === 'first_bottom_right'
+                          ? 'first page, bottom right'
+                          : step.signature_placement === 'last_bottom_left'
+                            ? 'last page, bottom left'
+                            : 'last page, bottom right'
+                      }
+                    </p>
+                  )}
                   <p className="mt-1 text-xs text-muted-foreground">
                     {step.status === 'pending'
                       ? step.unlocked
@@ -443,6 +536,9 @@ export function DocumentActions({
                     <Button type="button" variant="ghost" size="sm" onClick={() => void onViewAttachment(attachment.id)}>
                       <Eye className="h-4 w-4" aria-hidden /> View
                     </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => void onDownloadAttachment(attachment.id)}>
+                      <Download className="h-4 w-4" aria-hidden /> Download
+                    </Button>
                     {canUploadAttachments && (
                       <Button
                         type="button"
@@ -497,6 +593,12 @@ export function DocumentActions({
                     <p className="text-xs text-muted-foreground">
                       {humanize(sig.method)} signature · {formatRelativeTime(sig.signed_at)} · hash{' '}
                       <span className="font-mono">{sig.document_hash.slice(0, 12)}…</span>
+                      {sig.input_version_id && (
+                        <span> · input v{versions.find((version) => version.id === sig.input_version_id)?.version ?? '?'} hash {sig.input_sha256?.slice(0, 12)}…</span>
+                      )}
+                      {sig.output_version_id && (
+                        <span> · output v{versions.find((version) => version.id === sig.output_version_id)?.version ?? '?'} hash {sig.output_sha256?.slice(0, 12)}…</span>
+                      )}
                       {sig.status === 'revoked' ? ' · REVOKED' : ''}
                     </p>
                   </li>
@@ -518,12 +620,36 @@ export function DocumentActions({
                     v{version.version} · {version.file_name}
                     {version.id === currentVersion?.id ? ' (current)' : ''}
                   </span>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => void onView(version.id)}>
-                    <Eye className="h-4 w-4" aria-hidden /> View
-                  </Button>
+                  <span className="flex items-center gap-1">
+                    <Button type="button" variant="ghost" size="sm" onClick={() => void onView(version.id)}>
+                      <Eye className="h-4 w-4" aria-hidden /> View
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => void onDownload(version.id)}>
+                      <Download className="h-4 w-4" aria-hidden /> Download
+                    </Button>
+                    {canVerifyIntegrity && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={verifyingVersionId === version.id}
+                        onClick={() => void onVerifyIntegrity(version.id)}
+                      >
+                        Verify hash
+                      </Button>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
+            {integrityResult && (
+              <p role="status" className={`break-all border-t border-border pt-3 text-xs ${integrityResult.matches ? 'text-cricket-700 dark:text-cricket-300' : 'text-destructive'}`}>
+                v{versions.find((version) => version.id === integrityResult.versionId)?.version ?? '?'}{' '}
+                {integrityResult.matches ? 'hash matches stored version.' : 'hash mismatch: stored bytes have changed.'}
+                <span className="mt-1 block font-mono">Expected: {integrityResult.expectedHash ?? 'not recorded'}</span>
+                <span className="block font-mono">Actual: {integrityResult.actualHash}</span>
+              </p>
+            )}
             {approvals.length > 0 && (
               <ul className="space-y-2 border-t border-border pt-3 text-sm">
                 {approvals.map((approval) => (
@@ -558,7 +684,7 @@ export function DocumentActions({
         }
         message={
           confirm?.kind === 'sign'
-            ? 'Your verified signature will be stamped onto the current version and recorded with its SHA-256 hash. Signed versions cannot be changed afterwards — corrections require a new version and a fresh workflow.'
+            ? 'Your independently verified visual signature will be stamped onto the current PDF version and recorded with both input and output SHA-256 hashes. This is a visual stamp, not a cryptographic PAdES signature. Signed versions cannot be overwritten.'
             : confirm?.kind === 'issue'
               ? 'The fully signed document becomes the issued record.'
               : confirm?.kind === 'revoke'

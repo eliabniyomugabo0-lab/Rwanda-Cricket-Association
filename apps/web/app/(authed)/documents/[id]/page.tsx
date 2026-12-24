@@ -37,7 +37,12 @@ export default async function DocumentDetailPage({
   const [{ data: versionRows }, { data: stepRows }, { data: approvalRows }, { data: signatureRows }, { data: attachmentRows }, { data: headDeptRows }] =
     await Promise.all([
       supabase.from('document_versions').select('*').eq('document_id', id).order('version', { ascending: false }),
-      supabase.from('document_steps').select('*').eq('document_id', id).order('seq', { ascending: true }),
+      supabase
+        .from('document_steps')
+        .select('*')
+        .eq('document_id', id)
+        .eq('workflow_round', doc.workflow_round)
+        .order('seq', { ascending: true }),
       supabase.from('document_approvals').select('*').eq('document_id', id).order('acted_at', { ascending: false }),
       supabase.from('document_signatures').select('*').eq('document_id', id).order('signed_at', { ascending: true }),
       supabase.from('document_attachments').select('*').eq('document_id', id).order('created_at', { ascending: false }),
@@ -71,29 +76,55 @@ export default async function DocumentDetailPage({
     ['draft', 'changes_requested', 'rejected'].includes(doc.status) &&
     currentVersion !== null;
 
-  // Issue authority: configurators, or a category 'issue' grant holder.
-  let canIssue = canConfigure && doc.status === 'fully_signed';
-  if (!canIssue && doc.status === 'fully_signed') {
+  const categoryGrantMatches = (grant: { grantee_kind: string; grantee_ref: string }) =>
+    grant.grantee_kind === 'user'
+      ? grant.grantee_ref === user.id
+      : grant.grantee_kind === 'role'
+        ? grant.grantee_ref === user.profile.role
+        : grant.grantee_ref === user.profile.department_id || headedDeptIds.has(grant.grantee_ref);
+
+  let canIssue = false;
+  let canCreateCorrection = false;
+  if (doc.status === 'fully_signed' || doc.status === 'issued') {
     const admin = createAdminClient();
-    const { data: grants } = await admin
-      .from('signing_authority_grants')
-      .select('grantee_kind, grantee_ref')
-      .eq('category_id', doc.category_id)
-      .eq('action', 'issue');
-    canIssue = (grants ?? []).some((g: { grantee_kind: string; grantee_ref: string }) =>
-      g.grantee_kind === 'user'
-        ? g.grantee_ref === user.id
-        : g.grantee_kind === 'role'
-          ? g.grantee_ref === user.profile.role
-          : g.grantee_ref === user.profile.department_id || headedDeptIds.has(g.grantee_ref),
+    const [{ data: issueGrants }, { data: createGrants }] = await Promise.all([
+      admin
+        .from('signing_authority_grants')
+        .select('grantee_kind, grantee_ref')
+        .eq('category_id', doc.category_id)
+        .eq('action', 'issue'),
+      admin
+        .from('signing_authority_grants')
+        .select('grantee_kind, grantee_ref')
+        .eq('category_id', doc.category_id)
+        .eq('action', 'create'),
+    ]);
+    const assignedIssueStep = steps.some(
+      (step) => step.kind === 'issue' && step.status === 'pending' && step.mine && step.unlocked,
     );
+    canIssue =
+      doc.status === 'fully_signed' &&
+      assignedIssueStep &&
+      (issueGrants ?? []).some(categoryGrantMatches);
+    const configuredCreateAuthority = (createGrants ?? []).length > 0;
+    canCreateCorrection =
+      doc.status === 'issued' &&
+      (canConfigure ||
+        (createGrants ?? []).some(categoryGrantMatches) ||
+        (hasPermission(user.profile, 'documents.create') && !configuredCreateAuthority));
   }
 
   const canCancel =
     (isAuthor || canConfigure) &&
     !['issued', 'revoked', 'superseded', 'cancelled'].includes(doc.status);
-  const canRevoke =
-    canConfigure && (doc.status === 'issued' || doc.status === 'fully_signed');
+  const canRevoke = canConfigure && doc.status === 'issued';
+  const { data: replacementSource } = doc.replaces_document_id
+    ? await supabase
+        .from('documents')
+        .select('id, reference_number, title')
+        .eq('id', doc.replaces_document_id)
+        .maybeSingle()
+    : { data: null };
 
   return (
     <div className="space-y-6">
@@ -137,6 +168,17 @@ export default async function DocumentDetailPage({
         </CardContent>
       </Card>
 
+      {replacementSource && (
+        <Card>
+          <CardContent className="p-4 text-sm">
+            Correction linked to{' '}
+            <a className="font-medium underline" href={`/documents/${replacementSource.id}`}>
+              {replacementSource.reference_number ?? replacementSource.title}
+            </a>
+          </CardContent>
+        </Card>
+      )}
+
       <DocumentActions
         document={{ id: doc.id, title: doc.title, status: doc.status, author_id: doc.author_id }}
         versions={versions}
@@ -149,6 +191,8 @@ export default async function DocumentDetailPage({
         canIssue={canIssue}
         canCancel={canCancel}
         canRevoke={canRevoke}
+        canCreateCorrection={canCreateCorrection}
+        canVerifyIntegrity={hasPermission(user.profile, 'documents.verify')}
         canUploadAttachments={isAuthor || canConfigure}
       />
     </div>

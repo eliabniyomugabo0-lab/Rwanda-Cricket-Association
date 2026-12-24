@@ -2,12 +2,36 @@
 
 PostgreSQL via Supabase. Migrations run in order:
 
-1. `00001_initial_schema.sql` — schema, helpers, triggers, indexes
-2. `00002_rbac_seed.sql` — roles, permissions, role_permissions, storage buckets
-3. `00003_rls_policies.sql` — Row Level Security policies
+1. `00001_initial_schema.sql` — core schema, helpers, triggers and indexes
+2. `00002_rbac_seed.sql` — roles, permissions, role_permissions, initial storage
+3. `00003_rls_policies.sql` — core Row Level Security policies
+4. `00004_staff_profile_completion.sql` — staff profile and employment history
+5. `00005_fix_history_end_date.sql` — employment history date correction
+6. `00006_document_management_core.sql` — central DMS and document workflows
+7. `00007_document_signatures.sql` — signature profiles and visual signatures
+8. `00008_communication_c1_inapp.sql` — in-app preferences and delivery ledger
+9. `00009_role_permission_audit.sql` — permission and audit extensions
+10. `00010_inventory_management_workflows.sql` — stock request and asset workflows
+11. `00011_notification_center_extensions.sql` — notification event catalogue
+12. `00012_website_communications.sql` — private website messages (local change;
+    do not assume it has been applied to any hosted database)
 
 `seed.sql` is **demo-only** data (password `RcaDemo!2026`) — never load it
 into production.
+
+## Supabase CLI
+
+The root `supabase` development dependency provides the CLI. Local database
+commands require Docker:
+
+- `npm run db:local:start` / `npm run db:local:stop`
+- `npm run db:status:local` / `npm run db:status:remote`
+- `npm run db:push:local`
+- `npm run db:push:remote:dry-run` to preview, then `npm run db:push:remote`
+  only after confirming the target and reviewing every pending migration.
+
+The configured remote project is production. Its migration history must be
+checked before pushing; the CLI does not apply migrations automatically.
 
 ## Design choices
 
@@ -31,7 +55,8 @@ into production.
 | Work | `tasks`, `task_assignments`, `task_comments`, `task_attachments`, `task_submissions` |
 | Stock | `inventory_categories`, `inventory_items`, `inventory_transactions` |
 | Assets | `facilities`, `maintenance_requests` |
-| Communication | `events`, `notifications`, `announcements` |
+| Communication & notifications | `events`, `notifications`, `announcements`, `notification_preferences`, `notification_templates`, `notification_deliveries`, `communication_messages`, `communication_recipients` |
+| Documents & signatures | `document_categories`, `documents`, `document_versions`, `document_workflows`, `workflow_steps`, `document_steps`, `document_approvals`, `document_signatures`, `staff_signature_profiles`, `signing_authority_grants`, `document_access_permissions`, `document_templates`, `document_attachments` |
 | Governance | `audit_logs` |
 
 `profiles` holds application identity only — auth credentials stay in
@@ -98,6 +123,8 @@ server-side modules and never in client bundles.
 | --- | --- | --- |
 | `avatars` | Profile photos | Authenticated read; owner-scoped write, ≤ 2 MB images |
 | `task-attachments` | Task files | Read for task viewers; write for assignees/creators, ≤ 10 MB |
+| `documents` | Private DMS files | RLS-backed document access; short-lived signed URLs, ≤ 10 MB PDF/JPG/PNG |
+| `signatures` | Signature profile PNGs | Private; owner writes, authorized verifiers read, ≤ 2 MB |
 
 Bucket policies live in `00002_rbac_seed.sql` (public flag, MIME allow-list,
 size limits) with `storage.objects` policies in `00003_rls_policies.sql`.

@@ -10,7 +10,7 @@ import { Field } from '@/components/ui/label';
 import { Input, Select } from '@/components/ui/input';
 import { createClient } from '@/lib/supabase/client';
 import type { DocumentCategoryRecord } from '@rca/types';
-import { documentCreateSchema, type DocumentCreateInput } from '@rca/validation';
+import { documentCreateSchema } from '@rca/validation';
 import {
   createDocumentAction,
   createDocumentFromTemplateAction,
@@ -27,6 +27,7 @@ export function NewDocumentForm({
   profiles,
   workflowHints,
   templates = [],
+  replacement,
 }: {
   categories: DocumentCategoryRecord[];
   departments: { id: string; name: string }[];
@@ -39,21 +40,41 @@ export function NewDocumentForm({
     department_id: string | null;
     title_template: string | null;
   }[];
+  replacement?: {
+    documentId: string;
+    reference: string | null;
+    title: string;
+    source: 'internal' | 'external';
+    categoryId: string;
+    departmentId: string | null;
+    profileId: string | null;
+  };
 }) {
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
   const [phase, setPhase] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [templateId, setTemplateId] = useState('');
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [pendingUpload, setPendingUpload] = useState<{
+    documentId: string;
+    storagePath?: string;
+  } | null>(null);
 
-  const form = useForm<z.input<typeof documentCreateSchema>, any, DocumentCreateInput>({
+  const form = useForm<z.input<typeof documentCreateSchema>, any, z.output<typeof documentCreateSchema>>({
     resolver: zodResolver(documentCreateSchema),
-    defaultValues: { title: '', categoryId: '', source: 'internal', departmentId: '', profileId: '' },
+    defaultValues: {
+      title: replacement ? `Corrected: ${replacement.title}` : '',
+      categoryId: replacement?.categoryId ?? '',
+      source: replacement?.source ?? 'internal',
+      departmentId: replacement?.departmentId ?? '',
+      profileId: replacement?.profileId ?? '',
+    },
   });
 
   const watchedCategory = form.watch('categoryId');
 
-  const onSubmit = async (values: DocumentCreateInput) => {
+  const onSubmit = async (values: z.input<typeof documentCreateSchema>) => {
     setServerError(null);
 
     if (templateId) {
@@ -82,26 +103,53 @@ export function NewDocumentForm({
       return;
     }
 
-    setPhase('Creating draft…');
-    const created = await createDocumentAction(values);
-    if (!created.ok || !created.data?.id) {
-      setPhase(null);
-      setServerError(created.error?.message ?? 'Could not create the document.');
-      return;
+    let documentId = pendingUpload?.documentId;
+    let storagePath = pendingUpload?.storagePath;
+    if (!documentId) {
+      setPhase('Creating draft…');
+      const created = await createDocumentAction({
+        ...values,
+        ...(replacement
+          ? {
+              title: values.title || `Corrected: ${replacement.title}`,
+              source: replacement.source,
+              categoryId: replacement.categoryId,
+              departmentId: replacement.departmentId ?? '',
+              profileId: replacement.profileId ?? '',
+              replacesDocumentId: replacement.documentId,
+            }
+          : {}),
+      });
+      if (!created.ok || !created.data?.id) {
+        setPhase(null);
+        setServerError(created.error?.message ?? 'Could not create the document.');
+        return;
+      }
+      documentId = created.data.id;
+      setPendingUpload({ documentId });
     }
-    const documentId = created.data.id;
 
-    setPhase('Uploading file…');
     const supabase = createClient();
-    const safeName = file.name.replace(/[^\w.\-]+/g, '_');
-    const storagePath = `${documentId}/${crypto.randomUUID()}-${safeName}`;
-    const { error: uploadError } = await supabase.storage
-      .from('documents')
-      .upload(storagePath, file, { contentType: file.type });
-    if (uploadError) {
-      setPhase(null);
-      setServerError(uploadError.message);
-      return;
+    if (!storagePath) {
+      setPhase('Uploading file…');
+      const safeName = file.name.replace(/[^\w.\-]+/g, '_');
+      storagePath = `${documentId}/${crypto.randomUUID()}-${safeName}`;
+      try {
+        const { error: uploadError } = await supabase.storage
+          .from('documents')
+          .upload(storagePath, file, { contentType: file.type });
+        if (uploadError) {
+          setPhase(null);
+          setServerError(`Draft ${documentId} is saved. ${uploadError.message} Retry to finish adding the document.`);
+          return;
+        }
+        setPendingUpload({ documentId, storagePath });
+      } catch (error) {
+        setPhase(null);
+        const message = error instanceof Error ? error.message : 'The file upload failed.';
+        setServerError(`Draft ${documentId} is saved. ${message} Retry to finish adding the document.`);
+        return;
+      }
     }
 
     setPhase('Registering version…');
@@ -113,16 +161,45 @@ export function NewDocumentForm({
     });
     setPhase(null);
     if (!registered.ok) {
-      setServerError(registered.error?.message ?? 'Could not register the file version.');
+      setServerError(
+        `Draft ${documentId} is saved. ${registered.error?.message ?? 'Could not register the file version.'} Retry to finish adding the document.`,
+      );
       return;
     }
 
+    setPendingUpload(null);
     router.push(`/documents/${documentId}`);
     router.refresh();
   };
 
+  const submitSafely = async (values: z.input<typeof documentCreateSchema>) => {
+    try {
+      await onSubmit(values);
+    } catch (error) {
+      setPhase(null);
+      setServerError(error instanceof Error ? error.message : 'Could not add the document.');
+    }
+  };
+
   return (
-    <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
+    <form
+      onSubmit={(event) => {
+        if (pendingUpload) {
+          event.preventDefault();
+          setIsRetrying(true);
+          void submitSafely(form.getValues()).finally(() => setIsRetrying(false));
+          return;
+        }
+        void form.handleSubmit(submitSafely)(event);
+      }}
+      noValidate
+      className="space-y-4"
+    >
+      {replacement && (
+        <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-sm text-warning">
+          This correction will be linked to {replacement.reference ?? replacement.title}. The issued original remains in force until the replacement completes its workflow and is issued.
+        </div>
+      )}
       {serverError && (
         <div
           role="alert"
@@ -134,13 +211,26 @@ export function NewDocumentForm({
       )}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        {templates.length > 0 && (
+        {templates.length > 0 && !replacement && (
           <Field
             id="docTemplate"
             label="Start from template (optional)"
             hint="Prefills category/department and copies the template file as version 1. Enter a title above-right to override the default."
           >
-            <Select id="docTemplate" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+            <Select
+              id="docTemplate"
+              value={templateId}
+              disabled={!!pendingUpload}
+              onChange={(e) => {
+                const nextTemplateId = e.target.value;
+                setTemplateId(nextTemplateId);
+                const selectedTemplate = templates.find((template) => template.id === nextTemplateId);
+                if (selectedTemplate) {
+                  form.setValue('categoryId', selectedTemplate.category_id, { shouldValidate: true });
+                  form.setValue('departmentId', selectedTemplate.department_id ?? '');
+                }
+              }}
+            >
               <option value="">No template — upload a file below</option>
               {templates.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
@@ -149,7 +239,12 @@ export function NewDocumentForm({
           </Field>
         )}
         <Field id="docTitle" label="Title" error={form.formState.errors.title?.message} required>
-          <Input id="docTitle" invalid={!!form.formState.errors.title} {...form.register('title')} />
+          <Input
+            id="docTitle"
+            disabled={!!pendingUpload}
+            invalid={!!form.formState.errors.title}
+            {...form.register('title')}
+          />
         </Field>
         <Field
           id="docCategory"
@@ -164,43 +259,94 @@ export function NewDocumentForm({
           }
           required
         >
-          <Select id="docCategory" invalid={!!form.formState.errors.categoryId} {...form.register('categoryId')}>
-            <option value="">Select a category…</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.display_name}
-                {category.is_confidential ? ' (confidential)' : ''}
-              </option>
-            ))}
-          </Select>
+          {replacement ? (
+            <>
+              <input type="hidden" {...form.register('categoryId')} />
+              <Select id="docCategory" value={replacement.categoryId} disabled>
+                {categories.filter((category) => category.id === replacement.categoryId).map((category) => (
+                  <option key={category.id} value={category.id}>{category.display_name}</option>
+                ))}
+              </Select>
+            </>
+          ) : (
+            <Select
+              id="docCategory"
+              disabled={!!pendingUpload}
+              invalid={!!form.formState.errors.categoryId}
+              {...form.register('categoryId')}
+            >
+              <option value="">Select a category…</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.display_name}
+                  {category.is_confidential ? ' (confidential)' : ''}
+                </option>
+              ))}
+            </Select>
+          )}
         </Field>
         <Field id="docSource" label="Source" error={form.formState.errors.source?.message}>
-          <Select id="docSource" {...form.register('source')}>
-            <option value="internal">Prepared by RCA</option>
-            <option value="external">Received from outside RCA</option>
-          </Select>
+          {replacement ? (
+            <>
+              <input type="hidden" {...form.register('source')} />
+              <Select id="docSource" value={replacement.source} disabled>
+                <option value="internal">Prepared by RCA</option>
+                <option value="external">Received from outside RCA</option>
+              </Select>
+            </>
+          ) : (
+            <Select id="docSource" disabled={!!pendingUpload} {...form.register('source')}>
+              <option value="internal">Prepared by RCA</option>
+              <option value="external">Received from outside RCA</option>
+            </Select>
+          )}
         </Field>
         <Field id="docDepartment" label="Owning department" error={form.formState.errors.departmentId?.message}>
-          <Select id="docDepartment" {...form.register('departmentId')}>
-            <option value="">No department</option>
-            {departments.map((dept) => (
-              <option key={dept.id} value={dept.id}>{dept.name}</option>
-            ))}
-          </Select>
+          {replacement ? (
+            <>
+              <input type="hidden" {...form.register('departmentId')} />
+              <Select id="docDepartment" value={replacement.departmentId ?? ''} disabled>
+                <option value="">No department</option>
+                {departments.filter((dept) => dept.id === replacement.departmentId).map((dept) => (
+                  <option key={dept.id} value={dept.id}>{dept.name}</option>
+                ))}
+              </Select>
+            </>
+          ) : (
+            <Select id="docDepartment" disabled={!!pendingUpload} {...form.register('departmentId')}>
+              <option value="">No department</option>
+              {departments.map((dept) => (
+                <option key={dept.id} value={dept.id}>{dept.name}</option>
+              ))}
+            </Select>
+          )}
         </Field>
         <Field id="docProfile" label="Related staff member (optional)" error={form.formState.errors.profileId?.message}>
-          <Select id="docProfile" {...form.register('profileId')}>
-            <option value="">None</option>
-            {profiles.map((person) => (
-              <option key={person.id} value={person.id}>{person.name}</option>
-            ))}
-          </Select>
+          {replacement ? (
+            <>
+              <input type="hidden" {...form.register('profileId')} />
+              <Select id="docProfile" value={replacement.profileId ?? ''} disabled>
+                <option value="">None</option>
+                {profiles.filter((person) => person.id === replacement.profileId).map((person) => (
+                  <option key={person.id} value={person.id}>{person.name}</option>
+                ))}
+              </Select>
+            </>
+          ) : (
+            <Select id="docProfile" disabled={!!pendingUpload} {...form.register('profileId')}>
+              <option value="">None</option>
+              {profiles.map((person) => (
+                <option key={person.id} value={person.id}>{person.name}</option>
+              ))}
+            </Select>
+          )}
         </Field>
         <Field id="docFile" label="File (PDF, JPG or PNG — max 10 MB)" required>
           <Input
             id="docFile"
             type="file"
             accept="application/pdf,image/jpeg,image/png"
+            disabled={!!pendingUpload?.storagePath}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
         </Field>
@@ -208,8 +354,8 @@ export function NewDocumentForm({
 
       <div className="flex items-center justify-end gap-2 pt-2">
         {phase && <span className="mr-auto text-sm text-muted-foreground">{phase}</span>}
-        <Button type="submit" loading={form.formState.isSubmitting}>
-          Create document
+        <Button type="submit" loading={form.formState.isSubmitting || isRetrying}>
+          {pendingUpload ? 'Retry document upload' : 'Create document'}
         </Button>
       </div>
     </form>

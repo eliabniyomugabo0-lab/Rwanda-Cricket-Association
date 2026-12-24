@@ -66,6 +66,7 @@ const NAVIGATION: NavEntry[] = [
   { label: 'Facilities & Maintenance', href: '/facilities', icon: Landmark, permission: 'facility.view' },
   { label: 'Events & Scheduling', href: '/events', icon: CalendarDays, permission: 'event.view' },
   { label: 'Notifications', href: '/notifications', icon: Bell },
+  { label: 'Communication Center', href: '/communications', icon: MessagesSquare, permission: 'communication.view' },
   { label: 'Announcements', href: '/announcements', icon: Megaphone, permission: 'event.view' },
   { label: 'RCA Connect', href: '/connect', icon: MessagesSquare },
   { label: 'Reports & Analytics', href: '/reports', icon: BarChart3, permission: 'report.view' },

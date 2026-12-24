@@ -187,6 +187,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
   event_created: 'Event scheduled',
   event_updated: 'Event updated',
   connect_message: 'New RCA Connect message',
+  communication_message: 'New website message',
 };
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {

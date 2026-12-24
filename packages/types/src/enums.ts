@@ -188,6 +188,7 @@ export const NOTIFICATION_TYPES = [
   'event_created',
   'event_updated',
   'connect_message',
+  'communication_message',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 

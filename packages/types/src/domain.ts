@@ -289,6 +289,8 @@ export interface Document {
   status: DocumentStatus;
   current_version_id: UUID | null;
   workflow_id: UUID | null;
+  replaces_document_id: UUID | null;
+  workflow_round: number;
   author_id: UUID | null;
   submitted_at: Timestamp | null;
   issued_at: Timestamp | null;
@@ -352,6 +354,7 @@ export interface DocumentStep {
   acted_by: UUID | null;
   acted_at: Timestamp | null;
   version_id: UUID | null;
+  workflow_round: number;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -421,6 +424,10 @@ export interface DocumentSignature {
   signer_department_id: UUID | null;
   method: SignatureMethod;
   document_hash: string;
+  input_version_id: UUID | null;
+  input_sha256: string | null;
+  output_version_id: UUID | null;
+  output_sha256: string | null;
   signed_at: Timestamp;
   status: 'valid' | 'revoked';
   revoked_at: Timestamp | null;

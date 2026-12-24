@@ -19,7 +19,7 @@ export interface WorkflowStepLike {
   status: DocumentStepStatus;
 }
 
-/** Allowed document status transitions (issued/revoked are terminal-ish). */
+/** Allowed document status transitions. */
 export const DOCUMENT_TRANSITIONS: Record<DocumentStatus, readonly DocumentStatus[]> = {
   draft: ['submitted', 'cancelled'],
   submitted: ['under_review', 'changes_requested', 'rejected', 'cancelled'],
@@ -33,12 +33,24 @@ export const DOCUMENT_TRANSITIONS: Record<DocumentStatus, readonly DocumentStatu
   ],
   changes_requested: ['submitted', 'cancelled'],
   rejected: ['submitted', 'cancelled'],
-  awaiting_signature: ['partially_signed', 'fully_signed', 'cancelled'],
-  partially_signed: ['partially_signed', 'fully_signed', 'cancelled'],
+  awaiting_signature: [
+    'partially_signed',
+    'fully_signed',
+    'changes_requested',
+    'rejected',
+    'cancelled',
+  ],
+  partially_signed: [
+    'partially_signed',
+    'fully_signed',
+    'changes_requested',
+    'rejected',
+    'cancelled',
+  ],
   fully_signed: ['issued', 'cancelled'],
   issued: ['revoked', 'superseded'],
   cancelled: [],
-  revoked: ['superseded'],
+  revoked: [],
   superseded: [],
 };
 
@@ -93,7 +105,7 @@ export function isStepUnlocked(steps: readonly WorkflowStepLike[], step: Workflo
 export function deriveDocumentStatus(steps: readonly WorkflowStepLike[]): DocumentStatus {
   if (steps.length === 0) return 'submitted';
 
-  const required = steps.filter((s) => s.required);
+  const required = steps.filter((s) => s.required && s.kind !== 'issue');
   const signSteps = required.filter((s) => s.kind === 'sign');
   const allRequiredComplete = required.every(isStepComplete);
 

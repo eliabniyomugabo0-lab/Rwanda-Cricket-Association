@@ -8,6 +8,24 @@ sequencing, for the DMS migrations 00006/00007 to be pushed first).
 Evidence: codebase inspection + read-only hosted-database queries
 (2026-12-18), continuing `docs/comprehensive-staff-document-audit.md`.
 
+> **Status update (2026-12-23):** This is the original baseline proposal,
+> not a current deployment report. Migrations 00008 and 00011 now exist in
+> the repository for in-app notification preferences and delivery tracking.
+> A first-party website-message slice is being added in local migration
+> 00012 with `/communications`, `/communications/new`, and message-detail
+> routes. It uses separate message/recipient tables and notification links;
+> it does not turn RCA Connect into a messaging service. Browser Realtime is
+> now subscribed for each user's notifications. None of these local changes
+> have been pushed to a hosted database. The linked Supabase migration state
+> could not be queried from this workspace, and the historical approval gate
+> must be confirmed before any production migration.
+
+The original inventory below describes the 2026-12-18 baseline. Current
+implementation gaps remain: external push/email/WhatsApp/SMS providers,
+provider webhooks and workers, communication settings/templates, scheduling,
+attachments, and full RCA Connect conversations are not delivered by the
+local website-message slice. Provider channels remain inactive.
+
 ## 1. What exists today
 
 | Capability | Current state (evidence) |

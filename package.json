@@ -18,11 +18,19 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:packages": "npm run test --workspace @rca/shared && npm run test --workspace @rca/validation",
+    "db:local:start": "supabase start",
+    "db:local:stop": "supabase stop",
+    "db:status:local": "supabase migration list",
+    "db:status:remote": "supabase migration list --remote",
+    "db:push:local": "supabase db push",
+    "db:push:remote:dry-run": "supabase db push --remote --dry-run --skip-vault",
+    "db:push:remote": "supabase db push --remote --skip-vault",
     "seed:users": "node scripts/create-demo-users.mjs"
   },
   "devDependencies": {
     "@expo/cli": "^58.1.25",
     "react-native": "^0.89.0",
+    "supabase": "^3.8.0",
     "typescript": "^5.9.3"
   }
 }

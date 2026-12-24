@@ -14,6 +14,8 @@ import {
   prepareStockIssueSchema,
   cancelStockRequestSchema,
   notificationPreferenceSchema,
+  websiteMessageSchema,
+  dmsFileMatches,
   createAnnouncementSchema,
   documentMetaSchema,
   educationSchema,
@@ -21,6 +23,7 @@ import {
   loginSchema,
   resetStaffPasswordSchema,
   taskListQuerySchema,
+  workflowSchema,
   zodErrorDetails,
 } from './index';
 
@@ -28,6 +31,40 @@ describe('auth schemas', () => {
   it('rejects an invalid email', () => {
     const result = loginSchema.safeParse({ email: 'not-an-email', password: 'x' });
     expect(result.success).toBe(false);
+  });
+
+  describe('website communication schema', () => {
+    const message = {
+      subject: 'Training schedule',
+      body: 'Please review the updated schedule.',
+      recipientIds: ['11111111-1111-4111-8111-111111111111'],
+      priority: 'normal',
+      idempotencyKey: '22222222-2222-4222-8222-222222222222',
+    };
+
+    it('accepts a message to an active staff recipient', () => {
+      expect(websiteMessageSchema.safeParse(message).success).toBe(true);
+    });
+
+    describe('DMS file content checks', () => {
+      it('requires PDF, JPEG, and PNG signatures to match MIME type and extension', () => {
+        expect(dmsFileMatches(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]), 'policy.pdf', 'application/pdf')).toBe(true);
+        expect(dmsFileMatches(new Uint8Array([0xff, 0xd8, 0xff]), 'scan.jpg', 'image/jpeg')).toBe(true);
+        expect(dmsFileMatches(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), 'sig.png', 'image/png')).toBe(true);
+        expect(dmsFileMatches(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]), 'policy.png', 'image/png')).toBe(false);
+        expect(dmsFileMatches(new Uint8Array([0x00, 0x00, 0x00]), 'policy.pdf', 'application/pdf')).toBe(false);
+      });
+    });
+
+    it('rejects duplicate recipients and messages outside the supported bounds', () => {
+      expect(
+        websiteMessageSchema.safeParse({
+          ...message,
+          recipientIds: [...message.recipientIds, ...message.recipientIds],
+        }).success,
+      ).toBe(false);
+      expect(websiteMessageSchema.safeParse({ ...message, body: ' ' }).success).toBe(false);
+    });
   });
 
   it('normalises email to lowercase', () => {
@@ -114,6 +151,49 @@ describe('createTransactionSchema (FR-05)', () => {
       requiresApproval: false,
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('document workflow schema', () => {
+  const workflow = {
+    categoryId: '11111111-1111-4111-8111-111111111111',
+    name: 'Standard approval',
+    steps: [
+      {
+        kind: 'review',
+        title: 'Review document',
+        assigneeKind: 'role',
+        assigneeRef: 'association_management',
+      },
+      {
+        kind: 'issue',
+        title: 'Issue document',
+        assigneeKind: 'role',
+        assigneeRef: 'association_management',
+      },
+    ],
+  };
+
+  it('requires exactly one required sequential issue step at the end', () => {
+    expect(workflowSchema.safeParse(workflow).success).toBe(true);
+    expect(workflowSchema.safeParse({
+      ...workflow,
+      steps: workflow.steps.map((step) => ({ ...step, kind: 'review' })),
+    }).success).toBe(false);
+    expect(workflowSchema.safeParse({
+      ...workflow,
+      steps: [
+        { ...workflow.steps[0]!, kind: 'issue' },
+        workflow.steps[1]!,
+      ],
+    }).success).toBe(false);
+    expect(workflowSchema.safeParse({
+      ...workflow,
+      steps: [
+        workflow.steps[0]!,
+        { ...workflow.steps[1]!, required: false },
+      ],
+    }).success).toBe(false);
   });
 });
 

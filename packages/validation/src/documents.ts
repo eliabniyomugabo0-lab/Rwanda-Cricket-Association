@@ -21,6 +21,24 @@ export const signingActionEnum = z.enum([
   'confidential_read',
 ]);
 export const dmsMimeEnum = z.enum(['application/pdf', 'image/jpeg', 'image/png']);
+export type DmsMimeType = z.infer<typeof dmsMimeEnum>;
+
+/** Match the declared type and extension to the file's leading signature bytes. */
+export function dmsFileMatches(bytes: Uint8Array, fileName: string, mimeType: DmsMimeType): boolean {
+  const isPdf =
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
+  const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const isPng =
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  const name = fileName.toLowerCase();
+
+  if (mimeType === 'application/pdf') return isPdf && name.endsWith('.pdf');
+  if (mimeType === 'image/jpeg') return isJpeg && (name.endsWith('.jpg') || name.endsWith('.jpeg'));
+  return isPng && name.endsWith('.png');
+}
 
 /** Category registry entry (administrator-managed). */
 export const documentCategorySchema = z.object({
@@ -58,6 +76,25 @@ export const workflowSchema = z.object({
   name: z.string().trim().min(2, 'Workflow name is required').max(120),
   isActive: z.boolean().optional(),
   steps: z.array(workflowStepInputSchema).min(1, 'Add at least one step').max(20),
+}).superRefine((workflow, ctx) => {
+  const issueSteps = workflow.steps
+    .map((step, index) => ({ step, index }))
+    .filter(({ step }) => step.kind === 'issue');
+  const finalStep = workflow.steps[workflow.steps.length - 1];
+
+  if (
+    issueSteps.length !== 1 ||
+    issueSteps[0]?.index !== workflow.steps.length - 1 ||
+    issueSteps[0]?.step.required === false ||
+    issueSteps[0]?.step.parallelGroup != null ||
+    finalStep?.kind !== 'issue'
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['steps'],
+      message: 'Add one required, sequential issue step as the final workflow action.',
+    });
+  }
 });
 export type WorkflowInput = z.infer<typeof workflowSchema>;
 
@@ -77,6 +114,7 @@ export const documentCreateSchema = z.object({
   source: documentSourceEnum.default('internal'),
   departmentId: uuidSchema.optional().or(z.literal('')),
   profileId: uuidSchema.optional().or(z.literal('')),
+  replacesDocumentId: uuidSchema.optional(),
 });
 export type DocumentCreateInput = z.infer<typeof documentCreateSchema>;
 

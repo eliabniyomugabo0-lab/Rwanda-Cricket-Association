@@ -12,7 +12,7 @@ const GROUPS: Array<{ title: string; types: NotificationType[] }> = [
   { title: 'Tasks & activities', types: ['task_assigned', 'task_status_changed', 'task_due_soon', 'task_overdue', 'task_approved', 'task_rejected'] },
   { title: 'Inventory', types: ['inventory_low_stock', 'inventory_transaction', 'inventory_request_submitted', 'inventory_request_approved', 'inventory_request_rejected'] },
   { title: 'Documents & signatures', types: ['document_review_required', 'document_changes_requested', 'document_rejected', 'document_signed', 'document_issued', 'document_revoked'] },
-  { title: 'Staff, events & communication', types: ['staff_profile_created', 'staff_profile_updated', 'event_created', 'event_updated', 'announcement', 'connect_message', 'maintenance_update', 'system', 'security_alert'] },
+  { title: 'Staff, events & communication', types: ['staff_profile_created', 'staff_profile_updated', 'event_created', 'event_updated', 'announcement', 'connect_message', 'communication_message', 'maintenance_update', 'system', 'security_alert'] },
 ];
 
 const MANDATORY = new Set<NotificationType>(['task_overdue', 'document_revoked', 'security_alert']);

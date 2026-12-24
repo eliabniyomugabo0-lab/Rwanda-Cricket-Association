@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-@import '@rca/design-tokens/css';
+@import '../../../packages/design-tokens/src/tokens.css';
 
 /* Class-based dark mode: `dark:` utilities follow the `.dark` class on
    <html> (set by the theme provider), not the OS media query alone. */

@@ -8,14 +8,20 @@ import { NewDocumentForm } from './new-document-form';
 
 export const metadata = { title: 'New document' };
 
-export default async function NewDocumentPage() {
+export default async function NewDocumentPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ replaces?: string }>;
+}) {
   const user = await requireUser();
+  const { replaces } = await searchParams;
 
-  const canCreate =
+  const canOpenCreator =
     hasPermission(user.profile, 'documents.create') ||
-    hasPermission(user.profile, 'documents.configure');
+    hasPermission(user.profile, 'documents.configure') ||
+    hasPermission(user.profile, 'documents.view');
 
-  if (!canCreate) {
+  if (!canOpenCreator) {
     return (
       <div className="space-y-6">
         <PageHeader
@@ -24,13 +30,51 @@ export default async function NewDocumentPage() {
         />
         <EmptyState
           title="You cannot create documents"
-          description="Creating documents in a category requires administrator-granted authority for that category. Ask an administrator if you believe this is incorrect."
+          description="You need document access to open this page. Creating in a category still requires the appropriate category authority."
         />
       </div>
     );
   }
 
   const supabase = await createClient();
+  let replacement: {
+    documentId: string;
+    reference: string | null;
+    title: string;
+    source: 'internal' | 'external';
+    categoryId: string;
+    departmentId: string | null;
+    profileId: string | null;
+  } | undefined;
+
+  if (replaces) {
+    const { data: original } = await supabase
+      .from('documents')
+      .select('id, reference_number, title, source, status, category_id, department_id, profile_id')
+      .eq('id', replaces)
+      .maybeSingle();
+    if (!original || original.status !== 'issued') {
+      return (
+        <div className="space-y-6">
+          <PageHeader title="New correction" breadcrumb={[{ label: 'Documents', href: '/documents' }]} />
+          <EmptyState
+            title="Correction unavailable"
+            description="Only an accessible issued document can be corrected."
+          />
+        </div>
+      );
+    }
+    replacement = {
+      documentId: original.id,
+      reference: original.reference_number,
+      title: original.title,
+      source: original.source,
+      categoryId: original.category_id,
+      departmentId: original.department_id,
+      profileId: original.profile_id,
+    };
+  }
+
   const [{ data: categories }, { data: departments }, { data: profiles }, { data: workflows }, { data: templates }] =
     await Promise.all([
       supabase
@@ -64,8 +108,12 @@ export default async function NewDocumentPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
-        title="New document"
-        description="Create a draft, upload the file, then submit it into the configured approval and signing workflow."
+        title={replacement ? 'New correction' : 'New document'}
+        description={
+          replacement
+            ? `Create a linked correction to ${replacement.reference ?? replacement.title}.`
+            : 'Create a draft, upload the file, then submit it into the configured approval and signing workflow.'
+        }
         breadcrumb={[{ label: 'Documents', href: '/documents' }]}
       />
       <Card>
@@ -79,6 +127,7 @@ export default async function NewDocumentPage() {
             }))}
             workflowHints={workflowHints}
             templates={templates ?? []}
+            replacement={replacement}
           />
         </CardContent>
       </Card>

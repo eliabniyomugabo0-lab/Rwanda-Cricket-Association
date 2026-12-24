@@ -6,9 +6,8 @@
  * profile, issue/revoke, administrator configuration (categories,
  * workflows, authority grants, ACLs) and signature-profile enrolment.
  *
- * Contract (mirrors staff/actions.ts): authenticate → coarse permission
- * (`requirePermission`) → fine-grained category authority resolution →
- * Zod validation → writes (RLS user client for ordinary records; the
+ * Contract (mirrors staff/actions.ts): authenticate → global permission or
+ * fine-grained category authority → Zod validation → writes (RLS user client for ordinary records; the
  * service-role admin client only where RLS deliberately denies direct
  * writes to everyone, e.g. step transitions and signature evidence) →
  * revalidate. Authority is resolved against `signing_authority_grants`
@@ -20,11 +19,10 @@ import { revalidatePath } from 'next/cache';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { z } from 'zod';
 import {
-  canTransitionDocument,
-  deriveDocumentStatus,
   isStepUnlocked,
 } from '@rca/shared';
 import {
+  dmsFileMatches,
   zodErrorDetails,
 } from '@rca/validation';
 import {
@@ -38,7 +36,6 @@ import {
   documentVersionSchema,
   revokeSchema,
   signatureProfileSchema,
-  verifyDocumentSchema,
   verifySignatureProfileSchema,
   workflowSchema,
 } from '@rca/validation';
@@ -87,16 +84,18 @@ interface GrantRow {
 }
 
 async function loadGrants(admin: Admin, categoryId: string, action: SigningAction): Promise<GrantRow[]> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from('signing_authority_grants')
     .select('grantee_kind, grantee_ref')
     .eq('category_id', categoryId)
     .eq('action', action);
+  if (error) throw error;
   return (data ?? []) as GrantRow[];
 }
 
 async function headDepartmentIds(admin: Admin, userId: string): Promise<string[]> {
-  const { data } = await admin.from('departments').select('id').eq('head_id', userId);
+  const { data, error } = await admin.from('departments').select('id').eq('head_id', userId);
+  if (error) throw error;
   return (data ?? []).map((d: { id: string }) => d.id);
 }
 
@@ -148,50 +147,8 @@ async function isStepAssignee(
   return false;
 }
 
-async function resolveAssigneeUserIds(
-  admin: Admin,
-  step: { assignee_kind: string; assignee_ref: string },
-): Promise<string[]> {
-  if (step.assignee_kind === 'user') return [step.assignee_ref];
-  if (step.assignee_kind === 'role') {
-    const { data } = await admin
-      .from('profiles')
-      .select('id')
-      .eq('role', step.assignee_ref)
-      .eq('status', 'active')
-      .limit(100);
-    return (data ?? []).map((p: { id: string }) => p.id);
-  }
-  const { data: members } = await admin
-    .from('profiles')
-    .select('id')
-    .eq('department_id', step.assignee_ref)
-    .eq('status', 'active')
-    .limit(200);
-  const { data: heads } = await admin
-    .from('departments')
-    .select('head_id')
-    .eq('id', step.assignee_ref);
-  const ids = (members ?? []).map((p: { id: string }) => p.id);
-  const headId = heads?.[0]?.head_id;
-  if (headId && !ids.includes(headId)) ids.push(headId);
-  return ids;
-}
-
-async function notifyUsers(admin: Admin, userIds: string[], title: string, body: string, link: string) {
-  const unique = [...new Set(userIds)].filter(Boolean);
-  if (unique.length === 0) return;
-  try {
-    await admin
-      .from('notifications')
-      .insert(unique.map((user_id) => ({ user_id, type: 'system', title, body, link })));
-  } catch {
-    // Best effort — notifications never block the workflow action.
-  }
-}
-
-function sha256Hex(bytes: ArrayBuffer): string {
-  return createHash('sha256').update(Buffer.from(bytes)).digest('hex');
+function sha256Hex(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
 }
 
 /* ------------------------------------------------------------------ */
@@ -200,19 +157,44 @@ function sha256Hex(bytes: ArrayBuffer): string {
 
 export async function createDocumentAction(input: unknown): Promise<ActionResult> {
   try {
-    const caller = await requirePermission('documents.create');
+    const caller = await requireUser();
     const parsed = validate(documentCreateSchema, input);
     if (!parsed.ok) return parsed.result;
     const v = parsed.value;
 
     const admin = createAdminClient();
-    const configured = await hasAnyGrant(admin, v.categoryId, 'create');
+    const [configured, categoryAuthority] = await Promise.all([
+      hasAnyGrant(admin, v.categoryId, 'create'),
+      userHasAuthority(admin, v.categoryId, 'create', caller),
+    ]);
     const allowed =
       hasPermission(caller.profile, 'documents.configure') ||
-      (await userHasAuthority(admin, v.categoryId, 'create', caller)) ||
-      !configured;
+      categoryAuthority ||
+      (hasPermission(caller.profile, 'documents.create') && !configured);
     if (!allowed) {
       return fail('You are not authorised to create documents in this category. Ask an administrator to grant create authority.');
+    }
+
+    let replacesDocumentId: string | null = null;
+    if (v.replacesDocumentId) {
+      const { data: original, error: originalError } = await admin
+        .from('documents')
+        .select('id, status, category_id, source, department_id, profile_id')
+        .eq('id', v.replacesDocumentId)
+        .single();
+      if (originalError || !original) return fail('The document being corrected is not accessible.');
+      if (original.status !== 'issued') {
+        return fail('Corrections can only replace an issued document.');
+      }
+      if (
+        original.category_id !== v.categoryId ||
+        original.source !== v.source ||
+        original.department_id !== (v.departmentId || null) ||
+        original.profile_id !== (v.profileId || null)
+      ) {
+        return fail('A correction must retain the original category, source, department, and staff link.');
+      }
+      replacesDocumentId = original.id;
     }
 
     const supabase = await createClient();
@@ -225,6 +207,7 @@ export async function createDocumentAction(input: unknown): Promise<ActionResult
         department_id: v.departmentId || null,
         profile_id: v.profileId || null,
         author_id: caller.id,
+        replaces_document_id: replacesDocumentId,
       })
       .select('id')
       .single();
@@ -271,41 +254,25 @@ export async function registerDocumentVersionAction(
       .from('documents')
       .download(v.storagePath);
     if (downloadError || !file) return fail('The uploaded file could not be read back from storage.');
-    const hash = sha256Hex(await file.arrayBuffer());
+    if (file.size !== v.fileSizeBytes) return fail('The uploaded file size does not match the registered size.');
+    const bytes = await file.arrayBuffer();
+    if (!dmsFileMatches(new Uint8Array(bytes), v.fileName, v.mimeType)) {
+      return fail('The file contents, extension, and declared MIME type must match an allowed PDF, JPG, or PNG file.');
+    }
+    const hash = sha256Hex(new Uint8Array(bytes));
 
-    const { data: latest } = await admin
-      .from('document_versions')
-      .select('version')
-      .eq('document_id', documentId)
-      .order('version', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const nextVersion = ((latest?.version as number | undefined) ?? 0) + 1;
-
-    const { data, error } = await supabase
-      .from('document_versions')
-      .insert({
-        document_id: documentId,
-        version: nextVersion,
-        storage_path: v.storagePath,
-        file_name: v.fileName,
-        mime_type: v.mimeType,
-        file_size_bytes: v.fileSizeBytes,
-        sha256: hash,
-        uploaded_by: caller.id,
-      })
-      .select('id')
-      .single();
-    if (error) return fail(error.message);
-
-    const { error: updateError } = await supabase
-      .from('documents')
-      .update({ current_version_id: data.id })
-      .eq('id', documentId);
-    if (updateError) return fail(updateError.message);
+    const { data: versionId, error } = await supabase.rpc('dms_register_document_version', {
+      p_document_id: documentId,
+      p_storage_path: v.storagePath,
+      p_file_name: v.fileName,
+      p_mime_type: v.mimeType,
+      p_file_size_bytes: v.fileSizeBytes,
+      p_sha256: hash,
+    });
+    if (error || !versionId) return fail(error?.message ?? 'Could not register the document version.');
 
     revalidatePath(`/documents/${documentId}`);
-    return succeed(data.id);
+    return succeed(versionId);
   } catch (error) {
     return toFailure(error, 'Could not register the document version.');
   }
@@ -331,85 +298,10 @@ export async function submitDocumentAction(id: string): Promise<ActionResult> {
       return fail('Upload a file version before submitting.');
     }
 
-    const admin = createAdminClient();
-
-    // Resolve the applicable workflow: department-specific wins over global.
-    const { data: workflows } = await admin
-      .from('document_workflows')
-      .select('id, department_id')
-      .eq('category_id', doc.category_id)
-      .eq('is_active', true);
-    const workflow =
-      (workflows ?? []).find((w) => w.department_id === doc.department_id) ??
-      (workflows ?? []).find((w) => w.department_id === null) ??
-      null;
-    if (!workflow) {
-      return fail(
-        'No active workflow is configured for this category yet. Ask an administrator to configure one under Settings → Document workflows.',
-      );
-    }
-
-    const { data: defSteps } = await admin
-      .from('workflow_steps')
-      .select('*')
-      .eq('workflow_id', workflow.id)
-      .order('step_order', { ascending: true });
-    const steps = defSteps ?? [];
-    if (steps.length === 0) {
-      return fail('The configured workflow has no steps. Ask an administrator to complete it.');
-    }
-
-    // Signing workflows require a PDF current version.
-    if (steps.some((s: { kind: string }) => s.kind === 'sign')) {
-      const { data: version } = await admin
-        .from('document_versions')
-        .select('mime_type')
-        .eq('id', doc.current_version_id)
-        .single();
-      if (version?.mime_type !== 'application/pdf') {
-        return fail('This workflow requires signatures, so the current version must be a PDF.');
-      }
-    }
-
-    // Snapshot the steps onto the document (replace any prior snapshot).
-    await admin.from('document_steps').delete().eq('document_id', id);
-    const { error: stepsError } = await admin.from('document_steps').insert(
-      steps.map((s: Record<string, unknown>) => ({
-        document_id: id,
-        workflow_step_id: s.id,
-        kind: s.kind,
-        title: s.title,
-        assignee_kind: s.assignee_kind,
-        assignee_ref: s.assignee_ref,
-        required: s.required,
-        seq: s.step_order,
-        parallel_group: s.parallel_group ?? null,
-        signature_placement: s.signature_placement ?? 'last_bottom_right',
-      })),
-    );
-    if (stepsError) return fail(stepsError.message);
-
-    const { error: updateError } = await admin
-      .from('documents')
-      .update({
-        workflow_id: workflow.id,
-        status: 'under_review',
-        submitted_at: new Date().toISOString(),
-      })
-      .eq('id', id);
-    if (updateError) return fail(updateError.message);
-
-    const firstGroup = steps.find((s: { step_order: number }) => s.step_order === Math.min(...steps.map((x: { step_order: number }) => x.step_order)))?.parallel_group ?? null;
-    const firstSteps = steps.filter((s: { parallel_group: number | null; step_order: number }) =>
-      firstGroup !== null
-        ? s.parallel_group === firstGroup
-        : s.step_order === Math.min(...steps.map((x: { step_order: number }) => x.step_order)),
-    );
-    const notifyIds: string[] = [];
-    for (const step of firstSteps) {
-      notifyIds.push(...(await resolveAssigneeUserIds(admin, step)));
-    }
-    await notifyUsers(admin, notifyIds, 'Document awaiting review', 'A document was submitted and needs your attention.', `/documents/${id}`);
+    const { error: submitError } = await supabase.rpc('dms_submit_document', {
+      p_document_id: id,
+    });
+    if (submitError) return fail(submitError.message);
 
     revalidatePath(`/documents/${id}`);
     revalidatePath('/documents');
@@ -432,10 +324,16 @@ export async function actOnStepAction(stepId: string, input: unknown): Promise<A
     const admin = createAdminClient();
     const { data: step } = await admin
       .from('document_steps')
-      .select('*, document:documents(id, title, status, category_id, current_version_id, author_id)')
+      .select('*, document:documents(id, title, status, category_id, current_version_id, author_id, workflow_round)')
       .eq('id', stepId)
       .single();
     if (!step) return fail('That workflow step no longer exists.');
+    if (!['review', 'approve', 'verify'].includes(step.kind)) {
+      return fail('Signing and issuance steps must use their dedicated actions.');
+    }
+    if (step.workflow_round !== step.document.workflow_round) {
+      return fail('This step belongs to a previous submission round.');
+    }
 
     const isVerify = step.kind === 'verify';
     if (isVerify) {
@@ -459,62 +357,20 @@ export async function actOnStepAction(stepId: string, input: unknown): Promise<A
     const { data: allSteps } = await admin
       .from('document_steps')
       .select('kind, required, parallel_group, seq, status')
-      .eq('document_id', step.document_id);
+      .eq('document_id', step.document_id)
+      .eq('workflow_round', step.workflow_round);
     if (!isStepUnlocked(allSteps ?? [], step)) {
       return fail('Earlier steps must be completed first.');
     }
 
     const decision = parsed.value.decision;
-    const nextStepStatus =
-      decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'changes_requested';
-
-    const { error: stepError } = await admin
-      .from('document_steps')
-      .update({
-        status: nextStepStatus,
-        acted_by: caller.id,
-        acted_at: new Date().toISOString(),
-        version_id: step.document.current_version_id,
-      })
-      .eq('id', stepId);
-    if (stepError) return fail(stepError.message);
-
-    await admin.from('document_approvals').insert({
-      document_id: step.document_id,
-      version_id: step.document.current_version_id,
-      step_id: stepId,
-      actor_id: caller.id,
-      decision,
-      notes: parsed.value.notes || null,
+    const supabase = await createClient();
+    const { error: actionError } = await supabase.rpc('dms_act_on_step', {
+      p_step_id: stepId,
+      p_decision: decision,
+      p_notes: parsed.value.notes || null,
     });
-
-    let nextStatus = step.document.status;
-    if (decision === 'reject') nextStatus = 'rejected';
-    else if (decision === 'changes_requested') nextStatus = 'changes_requested';
-    else {
-      const { data: refreshed } = await admin
-        .from('document_steps')
-        .select('kind, required, parallel_group, seq, status')
-        .eq('document_id', step.document_id);
-      nextStatus = deriveDocumentStatus(refreshed ?? []);
-    }
-
-    if (nextStatus !== step.document.status) {
-      if (!canTransitionDocument(step.document.status, nextStatus)) {
-        return fail(`Document cannot move from ${step.document.status} to ${nextStatus}.`);
-      }
-      await admin.from('documents').update({ status: nextStatus }).eq('id', step.document_id);
-    }
-
-    if (step.document.author_id && step.document.author_id !== caller.id) {
-      await notifyUsers(
-        admin,
-        [step.document.author_id],
-        'Document update',
-        `“${step.document.title}”: ${decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'changes requested'}.`,
-        `/documents/${step.document_id}`,
-      );
-    }
+    if (actionError) return fail(actionError.message);
 
     revalidatePath(`/documents/${step.document_id}`);
     revalidatePath('/documents');
@@ -536,29 +392,28 @@ export async function signDocumentAction(stepId: string): Promise<ActionResult> 
     const admin = createAdminClient();
     const { data: step } = await admin
       .from('document_steps')
-      .select('*, document:documents(id, title, status, category_id, current_version_id, author_id)')
+      .select('*, document:documents(id, title, status, category_id, current_version_id, author_id, workflow_round)')
       .eq('id', stepId)
       .single();
     if (!step) return fail('That signing step no longer exists.');
     if (step.kind !== 'sign') return fail('This step is not a signing step.');
+    if (step.workflow_round !== step.document.workflow_round) {
+      return fail('This signing step belongs to a previous submission round.');
+    }
     if (step.status !== 'pending') return fail('This signing step has already been completed.');
     if (!(await isStepAssignee(admin, step, caller))) {
       return fail('You are not the designated signer for this step. Signing as another person is not permitted.');
     }
 
-    const grantsConfigured = await hasAnyGrant(admin, step.document.category_id, 'sign');
-    if (
-      grantsConfigured &&
-      !(await userHasAuthority(admin, step.document.category_id, 'sign', caller)) &&
-      !(step.assignee_kind === 'user' && step.assignee_ref === caller.id)
-    ) {
+    if (!(await userHasAuthority(admin, step.document.category_id, 'sign', caller))) {
       return fail('You do not hold signing authority for this document category.');
     }
 
     const { data: allSteps } = await admin
       .from('document_steps')
       .select('kind, required, parallel_group, seq, status')
-      .eq('document_id', step.document_id);
+      .eq('document_id', step.document_id)
+      .eq('workflow_round', step.workflow_round);
     if (!isStepUnlocked(allSteps ?? [], step)) {
       return fail('Earlier steps must be completed before signing.');
     }
@@ -596,18 +451,23 @@ export async function signDocumentAction(stepId: string): Promise<ActionResult> 
       .download(version.storage_path);
     if (dlError || !originalFile) return fail('Could not read the document version from storage.');
     const originalBytes = await originalFile.arrayBuffer();
-    const recomputed = sha256Hex(originalBytes);
-    if (version.sha256 && recomputed !== version.sha256) {
+    const recomputed = sha256Hex(new Uint8Array(originalBytes));
+    if (!version.sha256 || recomputed !== version.sha256) {
       return fail('Document integrity check failed: the file changed since registration. Signing refused.');
     }
-    const signedHash = recomputed;
 
     // Download the signer's signature asset.
     const { data: sigFile, error: sigError } = await admin.storage
       .from('signatures')
       .download(sigProfile.signature_path);
     if (sigError || !sigFile) return fail('Your signature image could not be loaded. Please re-enrol your signature.');
-    const sigBytes = await sigFile.arrayBuffer();
+    const sigBytes = new Uint8Array(await sigFile.arrayBuffer());
+    if (
+      sigFile.size !== sigProfile.file_size_bytes ||
+      !dmsFileMatches(sigBytes, sigProfile.signature_path, 'image/png')
+    ) {
+      return fail('Your registered signature asset is invalid. Please re-enrol it before signing.');
+    }
 
     // Stamp signature + printed attestation into a NEW version.
     const pdf = await PDFDocument.load(originalBytes);
@@ -619,109 +479,70 @@ export async function signDocumentAction(stepId: string): Promise<ActionResult> 
     const stampPage =
       placement === 'first_bottom_right' ? pages[0] : pages[pages.length - 1];
     if (!stampPage) return fail('The document has no pages to sign.');
-    const { width } = stampPage.getSize();
-    const imgW = 150;
-    const imgH = (signatureImage.height / signatureImage.width) * imgW;
-    const x = placement === 'last_bottom_left' ? 36 : width - imgW - 36;
-    const y = 64;
-    stampPage.drawImage(signatureImage, { x, y: y + 34, width: imgW, height: imgH });
+    const { width, height } = stampPage.getSize();
+    const margin = 36;
+    const maxWidth = Math.min(150, width - margin * 2);
+    const maxHeight = Math.min(78, height - margin * 2 - 48);
+    if (maxWidth <= 0 || maxHeight <= 0) {
+      return fail('The selected PDF page is too small for a readable signature block.');
+    }
+    const imageScale = Math.min(
+      1,
+      maxWidth / signatureImage.width,
+      maxHeight / signatureImage.height,
+    );
+    const imgW = signatureImage.width * imageScale;
+    const imgH = signatureImage.height * imageScale;
+    const x = placement === 'last_bottom_left' ? margin : width - margin - imgW;
+    const imageY = margin + 48;
+    stampPage.drawImage(signatureImage, { x, y: imageY, width: imgW, height: imgH });
     const lines = [
       sigProfile.display_name,
       sigProfile.official_position,
       new Date().toISOString().slice(0, 10),
-      `SHA-256 ${signedHash.slice(0, 16)}…`,
+      `Input SHA-256 ${recomputed.slice(0, 12)}…`,
     ];
     lines.forEach((line, i) => {
       stampPage.drawText(line, {
         x,
-        y: y + 22 - i * 11,
+        y: margin + 32 - i * 9,
         size: 8,
         font,
         color: rgb(0.09, 0.13, 0.27),
-        maxWidth: imgW + 40,
+        maxWidth,
       });
     });
     const stampedBytes = await pdf.save();
-    const stampedHash = createHash('sha256').update(stampedBytes).digest('hex');
+    if (stampedBytes.byteLength > 10 * 1024 * 1024) {
+      return fail('The signed PDF exceeds the 10 MB document version limit.');
+    }
+    const stampedHash = sha256Hex(stampedBytes);
 
-    const { data: latest } = await admin
-      .from('document_versions')
-      .select('version')
-      .eq('document_id', step.document_id)
-      .order('version', { ascending: false })
-      .limit(1)
-      .single();
-    const nextVersion = ((latest?.version as number | undefined) ?? 0) + 1;
-    const stampedPath = `${step.document_id}/${randomUUID()}-signed-v${nextVersion}.pdf`;
+    const stampedPath = `${step.document_id}/${randomUUID()}-signed.pdf`;
 
     const { error: uploadError } = await admin.storage
       .from('documents')
-      .upload(stampedPath, stampedBytes, { contentType: 'application/pdf' });
+      .upload(stampedPath, stampedBytes, { contentType: 'application/pdf', upsert: false });
     if (uploadError) return fail(uploadError.message);
 
-    const { data: newVersion, error: versionError } = await admin
-      .from('document_versions')
-      .insert({
-        document_id: step.document_id,
-        version: nextVersion,
-        storage_path: stampedPath,
-        file_name: `signed-v${nextVersion}.pdf`,
-        mime_type: 'application/pdf',
-        file_size_bytes: stampedBytes.length,
-        sha256: stampedHash,
-        uploaded_by: caller.id,
-      })
-      .select('id')
-      .single();
-    if (versionError) return fail(versionError.message);
-
-    const { error: sigError2 } = await admin.from('document_signatures').insert({
-      document_id: step.document_id,
-      version_id: versionId,
-      step_id: stepId,
-      signer_id: caller.id,
-      signature_profile_id: sigProfile.id,
-      signer_name: sigProfile.display_name,
-      signer_position: sigProfile.official_position,
-      signer_department_id: sigProfile.department_id,
-      method: 'visual',
-      document_hash: signedHash,
+    const { data: outputVersionId, error: commitError } = await admin.rpc('dms_commit_visual_signature', {
+      p_actor_id: caller.id,
+      p_step_id: stepId,
+      p_input_version_id: version.id,
+      p_input_sha256: recomputed,
+      p_output_storage_path: stampedPath,
+      p_output_file_name: 'signed.pdf',
+      p_output_file_size_bytes: stampedBytes.byteLength,
+      p_output_sha256: stampedHash,
     });
-    if (sigError2) return fail(sigError2.message);
-
-    const { error: stepError } = await admin
-      .from('document_steps')
-      .update({
-        status: 'signed',
-        acted_by: caller.id,
-        acted_at: new Date().toISOString(),
-        version_id: versionId,
-      })
-      .eq('id', stepId);
-    if (stepError) return fail(stepError.message);
-
-    await admin
-      .from('documents')
-      .update({ current_version_id: newVersion.id })
-      .eq('id', step.document_id);
-
-    const { data: refreshed } = await admin
-      .from('document_steps')
-      .select('kind, required, parallel_group, seq, status')
-      .eq('document_id', step.document_id);
-    const nextStatus = deriveDocumentStatus(refreshed ?? []);
-    if (nextStatus !== step.document.status && canTransitionDocument(step.document.status, nextStatus)) {
-      await admin.from('documents').update({ status: nextStatus }).eq('id', step.document_id);
-    }
-
-    if (step.document.author_id && step.document.author_id !== caller.id) {
-      await notifyUsers(
-        admin,
-        [step.document.author_id],
-        'Document signed',
-        `“${step.document.title}” was signed by ${sigProfile.display_name}.`,
-        `/documents/${step.document_id}`,
-      );
+    if (commitError || !outputVersionId) {
+      const { error: cleanupError } = await admin.storage
+        .from('documents')
+        .remove([stampedPath]);
+      if (cleanupError) {
+        return fail(`Signing was not committed (${commitError?.message ?? 'No output version returned'}); temporary file cleanup also failed: ${cleanupError.message}`);
+      }
+      return fail(commitError?.message ?? 'Signing was not committed.');
     }
 
     revalidatePath(`/documents/${step.document_id}`);
@@ -738,38 +559,14 @@ export async function signDocumentAction(stepId: string): Promise<ActionResult> 
 
 export async function issueDocumentAction(id: string): Promise<ActionResult> {
   try {
-    const caller = await requireUser();
-    const admin = createAdminClient();
-    const { data: doc } = await admin
-      .from('documents')
-      .select('id, title, status, category_id, author_id')
-      .eq('id', id)
-      .single();
-    if (!doc) return fail('That document no longer exists.');
-
-    const allowed =
-      hasPermission(caller.profile, 'documents.configure') ||
-      (await userHasAuthority(admin, doc.category_id, 'issue', caller));
-    if (!allowed) return fail('You are not authorised to issue this document category.');
-
-    if (doc.status !== 'fully_signed') {
-      return fail('Only a fully signed document can be issued.');
-    }
-
-    const { error } = await admin
-      .from('documents')
-      .update({
-        status: 'issued',
-        issued_at: new Date().toISOString(),
-        issued_by: caller.id,
-        issued_by_position: caller.profile.position,
-      })
-      .eq('id', id);
+    await requireUser();
+    const supabase = await createClient();
+    const { error } = await supabase.rpc('dms_transition_document', {
+      p_document_id: id,
+      p_action: 'issue',
+      p_reason: null,
+    });
     if (error) return fail(error.message);
-
-    if (doc.author_id && doc.author_id !== caller.id) {
-      await notifyUsers(admin, [doc.author_id], 'Document issued', `“${doc.title}” has been issued.`, `/documents/${id}`);
-    }
 
     revalidatePath(`/documents/${id}`);
     revalidatePath('/documents');
@@ -781,22 +578,13 @@ export async function issueDocumentAction(id: string): Promise<ActionResult> {
 
 export async function cancelDocumentAction(id: string): Promise<ActionResult> {
   try {
-    const caller = await requireUser();
-    const admin = createAdminClient();
-    const { data: doc } = await admin
-      .from('documents')
-      .select('id, status, author_id')
-      .eq('id', id)
-      .single();
-    if (!doc) return fail('That document no longer exists.');
-    if (doc.author_id !== caller.id && !hasPermission(caller.profile, 'documents.configure')) {
-      return fail('Only the author or an administrator can cancel this document.');
-    }
-    if (['issued', 'revoked', 'superseded', 'cancelled'].includes(doc.status)) {
-      return fail(`A ${doc.status} document cannot be cancelled.`);
-    }
-
-    const { error } = await admin.from('documents').update({ status: 'cancelled' }).eq('id', id);
+    await requireUser();
+    const supabase = await createClient();
+    const { error } = await supabase.rpc('dms_transition_document', {
+      p_document_id: id,
+      p_action: 'cancel',
+      p_reason: null,
+    });
     if (error) return fail(error.message);
 
     revalidatePath(`/documents/${id}`);
@@ -813,26 +601,13 @@ export async function revokeDocumentAction(id: string, input: unknown): Promise<
     const parsed = validate(revokeSchema, input);
     if (!parsed.ok) return parsed.result;
 
-    const admin = createAdminClient();
-    const { data: doc } = await admin
-      .from('documents')
-      .select('id, title, status, author_id')
-      .eq('id', id)
-      .single();
-    if (!doc) return fail('That document no longer exists.');
-    if (!['issued', 'fully_signed'].includes(doc.status)) {
-      return fail('Only an issued or fully signed document can be revoked.');
-    }
-    if (!canTransitionDocument(doc.status, 'revoked')) {
-      return fail(`A ${doc.status} document cannot be revoked.`);
-    }
-
-    const { error } = await admin.from('documents').update({ status: 'revoked' }).eq('id', id);
+    const supabase = await createClient();
+    const { error } = await supabase.rpc('dms_transition_document', {
+      p_document_id: id,
+      p_action: 'revoke',
+      p_reason: parsed.value.reason,
+    });
     if (error) return fail(error.message);
-
-    if (doc.author_id) {
-      await notifyUsers(admin, [doc.author_id], 'Document revoked', `“${doc.title}” was revoked: ${parsed.value.reason}`, `/documents/${id}`);
-    }
 
     revalidatePath(`/documents/${id}`);
     revalidatePath('/documents');
@@ -846,19 +621,22 @@ export async function revokeDocumentAction(id: string, input: unknown): Promise<
 /* Signed viewing                                                      */
 /* ------------------------------------------------------------------ */
 
-export interface DocumentUrlResult {
+interface DocumentUrlResult {
   ok: boolean;
   error?: { message: string };
   data?: { url: string };
 }
 
-export async function getDocumentVersionUrlAction(versionId: string): Promise<DocumentUrlResult> {
+export async function getDocumentVersionUrlAction(
+  versionId: string,
+  download = false,
+): Promise<DocumentUrlResult> {
   try {
     await requireUser();
     const supabase = await createClient();
     const { data: version, error } = await supabase
       .from('document_versions')
-      .select('storage_path')
+      .select('storage_path, file_name')
       .eq('id', versionId)
       .single();
     if (error || !version) {
@@ -866,13 +644,68 @@ export async function getDocumentVersionUrlAction(versionId: string): Promise<Do
     }
     const { data, error: urlError } = await supabase.storage
       .from('documents')
-      .createSignedUrl(version.storage_path, 60);
+      .createSignedUrl(
+        version.storage_path,
+        60,
+        download ? { download: version.file_name } : undefined,
+      );
     if (urlError || !data?.signedUrl) {
       return { ok: false, error: { message: 'Could not open the document. Please try again.' } };
     }
     return { ok: true, data: { url: data.signedUrl } };
   } catch (error) {
     return { ok: false, error: { message: error instanceof Error ? error.message : 'Could not open the document.' } };
+  }
+}
+
+interface IntegrityCheckResult {
+  ok: boolean;
+  error?: { message: string };
+  data?: { matches: boolean; expectedHash: string | null; actualHash: string };
+}
+
+export async function verifyDocumentVersionIntegrityAction(
+  versionId: string,
+): Promise<IntegrityCheckResult> {
+  try {
+    await requirePermission('documents.verify');
+    const supabase = await createClient();
+    const { data: version, error: versionError } = await supabase
+      .from('document_versions')
+      .select('document_id, storage_path, sha256')
+      .eq('id', versionId)
+      .single();
+    if (versionError || !version) {
+      return { ok: false, error: { message: 'That version is not accessible.' } };
+    }
+
+    const admin = createAdminClient();
+    const { data: file, error: downloadError } = await admin.storage
+      .from('documents')
+      .download(version.storage_path);
+    if (downloadError || !file) {
+      return { ok: false, error: { message: 'The stored document bytes could not be read for verification.' } };
+    }
+    const actualHash = sha256Hex(new Uint8Array(await file.arrayBuffer()));
+    const { data: matches, error: recordError } = await supabase.rpc('dms_record_integrity_check', {
+      p_version_id: versionId,
+      p_actual_sha256: actualHash,
+    });
+    if (recordError || matches === null) {
+      return {
+        ok: false,
+        error: { message: recordError?.message ?? 'The integrity result could not be recorded.' },
+      };
+    }
+    return {
+      ok: true,
+      data: { matches, expectedHash: version.sha256, actualHash },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: { message: error instanceof Error ? error.message : 'Could not verify document integrity.' },
+    };
   }
 }
 
@@ -940,18 +773,56 @@ async function validateAssigneeRefs(
   admin: Admin,
   steps: { assigneeKind: string; assigneeRef: string }[],
 ): Promise<string | null> {
-  const { SYSTEM_ROLES } = await import('@rca/types');
   for (const step of steps) {
     if (step.assigneeKind === 'role') {
-      if (!(SYSTEM_ROLES as readonly string[]).includes(step.assigneeRef)) {
+      const { data: role, error: roleError } = await admin
+        .from('roles')
+        .select('name')
+        .eq('name', step.assigneeRef)
+        .maybeSingle();
+      if (roleError) return roleError.message;
+      if (!role) {
         return `Unknown role “${step.assigneeRef}” in workflow steps.`;
       }
+      const { count, error } = await admin
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .eq('role', step.assigneeRef)
+        .eq('status', 'active');
+      if (error) return error.message;
+      if (!count) return `Role “${step.assigneeRef}” has no active staff assignee.`;
     } else if (step.assigneeKind === 'user') {
-      const { data } = await admin.from('profiles').select('id').eq('id', step.assigneeRef).maybeSingle();
-      if (!data) return 'One of the step assignees is not an existing staff account.';
+      const { data, error } = await admin
+        .from('profiles')
+        .select('id, status')
+        .eq('id', step.assigneeRef)
+        .maybeSingle();
+      if (error) return error.message;
+      if (!data || data.status !== 'active') {
+        return 'Each workflow user assignee must be an active staff account.';
+      }
     } else if (step.assigneeKind === 'department') {
-      const { data } = await admin.from('departments').select('id').eq('id', step.assigneeRef).maybeSingle();
-      if (!data) return 'One of the step assignees is not an existing department.';
+      const { data, error } = await admin
+        .from('departments')
+        .select('id, is_active, head_id')
+        .eq('id', step.assigneeRef)
+        .maybeSingle();
+      if (error) return error.message;
+      if (!data || !data.is_active) return 'Each workflow department assignee must be active.';
+      const [{ count: memberCount, error: memberError }, head] = await Promise.all([
+        admin
+          .from('profiles')
+          .select('id', { count: 'exact', head: true })
+          .eq('department_id', step.assigneeRef)
+          .eq('status', 'active'),
+        data.head_id
+          ? admin.from('profiles').select('status').eq('id', data.head_id).maybeSingle()
+          : Promise.resolve({ data: null, error: null }),
+      ]);
+      if (memberError) return memberError.message;
+      if (!memberCount && head.data?.status !== 'active') {
+        return 'Each workflow department assignee must have an active member or department head.';
+      }
     }
   }
   return null;
@@ -959,7 +830,7 @@ async function validateAssigneeRefs(
 
 export async function createWorkflowAction(input: unknown): Promise<ActionResult> {
   try {
-    const caller = await requirePermission('documents.configure');
+    await requirePermission('documents.configure');
     const parsed = validate(workflowSchema, input);
     if (!parsed.ok) return parsed.result;
     const v = parsed.value;
@@ -969,36 +840,25 @@ export async function createWorkflowAction(input: unknown): Promise<ActionResult
     if (refError) return fail(refError);
 
     const supabase = await createClient();
-    const { data: workflow, error } = await supabase
-      .from('document_workflows')
-      .insert({
-        category_id: v.categoryId,
-        department_id: v.departmentId || null,
-        name: v.name,
-        is_active: v.isActive ?? true,
-        created_by: caller.id,
-      })
-      .select('id')
-      .single();
-    if (error) return fail(error.message);
-
-    const { error: stepsError } = await supabase.from('workflow_steps').insert(
-      v.steps.map((s, i) => ({
-        workflow_id: workflow.id,
-        step_order: i + 1,
-        kind: s.kind,
-        title: s.title,
-        assignee_kind: s.assigneeKind,
-        assignee_ref: s.assigneeRef,
-        required: s.required ?? true,
-        parallel_group: s.parallelGroup ?? null,
-        signature_placement: s.signaturePlacement ?? 'last_bottom_right',
+    const { data: workflowId, error } = await supabase.rpc('dms_create_workflow', {
+      p_category_id: v.categoryId,
+      p_department_id: v.departmentId || null,
+      p_name: v.name,
+      p_is_active: v.isActive ?? true,
+      p_steps: v.steps.map((step) => ({
+        kind: step.kind,
+        title: step.title,
+        assignee_kind: step.assigneeKind,
+        assignee_ref: step.assigneeRef,
+        required: step.required ?? true,
+        parallel_group: step.parallelGroup ?? null,
+        signature_placement: step.signaturePlacement ?? 'last_bottom_right',
       })),
-    );
-    if (stepsError) return fail(stepsError.message);
+    });
+    if (error || !workflowId) return fail(error?.message ?? 'Could not create the workflow.');
 
     revalidatePath('/settings/documents/workflows');
-    return succeed(workflow.id);
+    return succeed(workflowId);
   } catch (error) {
     return toFailure(error, 'Could not create the workflow.');
   }
@@ -1053,7 +913,8 @@ export async function setAuthorityGrantAction(input: unknown): Promise<ActionRes
     ]);
     if (refError) return fail(refError);
 
-    const { data, error } = await admin
+    const supabase = await createClient();
+    const { data, error } = await supabase
       .from('signing_authority_grants')
       .upsert(
         {
@@ -1079,8 +940,8 @@ export async function setAuthorityGrantAction(input: unknown): Promise<ActionRes
 export async function deleteAuthorityGrantAction(id: string): Promise<ActionResult> {
   try {
     await requirePermission('documents.configure');
-    const admin = createAdminClient();
-    const { error } = await admin.from('signing_authority_grants').delete().eq('id', id);
+    const supabase = await createClient();
+    const { error } = await supabase.from('signing_authority_grants').delete().eq('id', id);
     if (error) return fail(error.message);
 
     revalidatePath('/settings/documents/authority');
@@ -1141,40 +1002,73 @@ export async function registerSignatureProfileAction(input: unknown): Promise<Ac
       return fail('The signature image does not belong to your account folder.');
     }
 
-    // Re-enrolment replaces the previous profile (verification resets to
-    // pending); the service-role client is used because the verification
-    // guard trigger correctly blocks owners from mutating those fields.
     const admin = createAdminClient();
-    const { data: existing } = await admin
-      .from('staff_signature_profiles')
-      .select('id, signature_path')
-      .eq('profile_id', caller.id)
-      .maybeSingle();
-    if (existing) {
-      await admin.storage.from('signatures').remove([existing.signature_path]).catch(() => undefined);
-      await admin.from('staff_signature_profiles').delete().eq('id', existing.id);
+    const { data: image, error: imageError } = await admin.storage
+      .from('signatures')
+      .download(v.signaturePath);
+    if (imageError || !image) return fail('The uploaded signature image could not be read from storage.');
+    if (
+      image.size !== v.fileSizeBytes ||
+      !dmsFileMatches(new Uint8Array(await image.arrayBuffer()), v.fileName, 'image/png')
+    ) {
+      return fail('The signature profile must be a valid PNG image with a matching file name and size.');
     }
 
-    const { data, error } = await admin
+    // Re-enrolment replaces the previous profile only after the new private
+    // asset has passed content validation.
+    const supabase = await createClient();
+    const { data: existing, error: existingError } = await supabase
       .from('staff_signature_profiles')
-      .insert({
-        profile_id: caller.id,
-        display_name: v.displayName,
-        official_position: v.officialPosition,
-        department_id: v.departmentId || null,
-        signature_path: v.signaturePath,
-        mime_type: v.mimeType,
-        file_size_bytes: v.fileSizeBytes,
-        verification_status: 'pending',
-        is_active: false,
-      })
       .select('id')
-      .single();
-    if (error) return fail(error.message);
+      .eq('profile_id', caller.id)
+      .maybeSingle();
+    if (existingError) return fail(existingError.message);
+
+    const profileValues = {
+      display_name: v.displayName,
+      official_position: v.officialPosition,
+      department_id: v.departmentId || null,
+      signature_path: v.signaturePath,
+      mime_type: v.mimeType,
+      file_size_bytes: v.fileSizeBytes,
+      verification_status: 'pending',
+      verification_notes: null,
+      verified_by: null,
+      verified_at: null,
+      is_active: false,
+      revoked_at: null,
+      revoked_by: null,
+      revocation_reason: null,
+    };
+
+    let profileId: string;
+    if (existing) {
+      const { data, error } = await supabase
+        .from('staff_signature_profiles')
+        .update(profileValues)
+        .eq('id', existing.id)
+        .select('id')
+        .single();
+      if (error || !data) {
+        return fail(error?.message ?? 'Could not save the replacement signature profile. The existing profile was preserved.');
+      }
+      profileId = data.id;
+    } else {
+      const { data, error } = await supabase
+        .from('staff_signature_profiles')
+        .insert({
+        profile_id: caller.id,
+          ...profileValues,
+        })
+        .select('id')
+        .single();
+      if (error || !data) return fail(error?.message ?? 'Could not save the signature profile.');
+      profileId = data.id;
+    }
 
     revalidatePath('/settings/signatures');
     revalidatePath('/settings/documents/verifications');
-    return succeed(data.id);
+    return succeed(profileId);
   } catch (error) {
     return toFailure(error, 'Could not register your signature profile.');
   }
@@ -1185,42 +1079,21 @@ export async function verifySignatureProfileAction(
   input: unknown,
 ): Promise<ActionResult> {
   try {
-    const caller = await requirePermission('documents.verify');
+    await requirePermission('documents.verify');
     const parsed = validate(verifySignatureProfileSchema, input);
     if (!parsed.ok) return parsed.result;
 
     const supabase = await createClient();
-    const { data, error } = await supabase
-      .from('staff_signature_profiles')
-      .update({
-        verification_status: parsed.value.status,
-        verification_notes: parsed.value.notes || null,
-        verified_by: caller.id,
-        verified_at: new Date().toISOString(),
-        is_active: parsed.value.status === 'verified',
-        revoked_at: null,
-        revoked_by: null,
-        revocation_reason: null,
-      })
-      .eq('id', profileId)
-      .select('id, profile_id')
-      .single();
-    if (error) return fail(error.code === 'PGRST116' ? 'That signature profile no longer exists.' : error.message);
-
-    const admin = createAdminClient();
-    await notifyUsers(
-      admin,
-      [data.profile_id],
-      'Signature profile',
-      parsed.value.status === 'verified'
-        ? 'Your signature profile has been verified and activated.'
-        : 'Your signature profile was rejected. Please contact an administrator.',
-      '/settings/signatures',
-    );
+    const { data, error } = await supabase.rpc('dms_verify_signature_profile', {
+      p_profile_id: profileId,
+      p_status: parsed.value.status,
+      p_notes: parsed.value.notes || null,
+    });
+    if (error || !data) return fail(error?.message ?? 'Could not update the signature profile.');
 
     revalidatePath('/settings/signatures');
     revalidatePath('/settings/documents/verifications');
-    return succeed(data.id);
+    return succeed(data);
   } catch (error) {
     return toFailure(error, 'Could not update the signature profile.');
   }
@@ -1231,35 +1104,20 @@ export async function revokeSignatureProfileAction(
   input: unknown,
 ): Promise<ActionResult> {
   try {
-    const caller = await requirePermission('documents.configure');
+    await requirePermission('documents.configure');
     const parsed = validate(revokeSchema, input);
     if (!parsed.ok) return parsed.result;
 
-    const admin = createAdminClient();
-    const { data, error } = await admin
-      .from('staff_signature_profiles')
-      .update({
-        is_active: false,
-        revoked_at: new Date().toISOString(),
-        revoked_by: caller.id,
-        revocation_reason: parsed.value.reason,
-      })
-      .eq('id', profileId)
-      .select('id, profile_id')
-      .single();
-    if (error) return fail(error.code === 'PGRST116' ? 'That signature profile no longer exists.' : error.message);
-
-    await notifyUsers(
-      admin,
-      [data.profile_id],
-      'Signature profile revoked',
-      `Your signature profile was revoked: ${parsed.value.reason}`,
-      '/settings/signatures',
-    );
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc('dms_revoke_signature_profile', {
+      p_profile_id: profileId,
+      p_reason: parsed.value.reason,
+    });
+    if (error || !data) return fail(error?.message ?? 'Could not revoke the signature profile.');
 
     revalidatePath('/settings/signatures');
     revalidatePath('/settings/documents/verifications');
-    return succeed(data.id);
+    return succeed(data);
   } catch (error) {
     return toFailure(error, 'Could not revoke the signature profile.');
   }
@@ -1374,7 +1232,7 @@ export async function createDocumentFromTemplateAction(
   input: unknown,
 ): Promise<ActionResult> {
   try {
-    const caller = await requirePermission('documents.create');
+    const caller = await requireUser();
     const parsed = validate(fromTemplateSchema, input ?? {});
     if (!parsed.ok) return parsed.result;
 
@@ -1388,17 +1246,40 @@ export async function createDocumentFromTemplateAction(
     if (!template.is_active) return fail('That template is inactive.');
 
     const admin = createAdminClient();
-    const configured = await hasAnyGrant(admin, template.category_id, 'create');
+    const [configured, categoryAuthority] = await Promise.all([
+      hasAnyGrant(admin, template.category_id, 'create'),
+      userHasAuthority(admin, template.category_id, 'create', caller),
+    ]);
     const allowed =
       hasPermission(caller.profile, 'documents.configure') ||
-      (await userHasAuthority(admin, template.category_id, 'create', caller)) ||
-      !configured;
+      categoryAuthority ||
+      (hasPermission(caller.profile, 'documents.create') && !configured);
     if (!allowed) {
       return fail('You are not authorised to create documents in this category.');
     }
 
     const title =
       parsed.value.title || template.title_template || template.name;
+
+    let templateBytes: Uint8Array | null = null;
+    if (template.storage_path) {
+      const { data: file, error: downloadError } = await admin.storage
+        .from('documents')
+        .download(template.storage_path);
+      if (downloadError || !file) {
+        return fail('The template file could not be read from storage. No document was created.');
+      }
+
+      templateBytes = new Uint8Array(await file.arrayBuffer());
+      if (
+        file.size !== template.file_size_bytes ||
+        !template.file_name ||
+        !template.mime_type ||
+        !dmsFileMatches(templateBytes, template.file_name, template.mime_type)
+      ) {
+        return fail('The template file is incomplete or invalid. No document was created.');
+      }
+    }
 
     const { data: doc, error: docError } = await supabase
       .from('documents')
@@ -1413,39 +1294,24 @@ export async function createDocumentFromTemplateAction(
       .single();
     if (docError) return fail(docError.message);
 
-    if (template.storage_path && template.mime_type && template.file_size_bytes) {
-      const { data: file, error: downloadError } = await admin.storage
+    if (templateBytes) {
+      const safeName = template.file_name!.replace(/[^\w.\-]+/g, '_');
+      const storagePath = `${doc.id}/${randomUUID()}-${safeName}`;
+      const { error: uploadError } = await admin.storage
         .from('documents')
-        .download(template.storage_path);
-      if (!downloadError && file) {
-        const bytes = await file.arrayBuffer();
-        const safeName = (template.file_name ?? 'template.pdf').replace(/[^\w.\-]+/g, '_');
-        const storagePath = `${doc.id}/${randomUUID()}-${safeName}`;
-        const { error: uploadError } = await admin.storage
-          .from('documents')
-          .upload(storagePath, new Uint8Array(bytes), { contentType: template.mime_type });
-        if (!uploadError) {
-          const { data: version } = await supabase
-            .from('document_versions')
-            .insert({
-              document_id: doc.id,
-              version: 1,
-              storage_path: storagePath,
-              file_name: template.file_name ?? safeName,
-              mime_type: template.mime_type,
-              file_size_bytes: template.file_size_bytes,
-              sha256: sha256Hex(bytes),
-              uploaded_by: caller.id,
-            })
-            .select('id')
-            .single();
-          if (version) {
-            await supabase
-              .from('documents')
-              .update({ current_version_id: version.id })
-              .eq('id', doc.id);
-          }
-        }
+        .upload(storagePath, templateBytes, { contentType: template.mime_type! });
+      if (uploadError) {
+        return fail(`Document draft ${doc.id} was created, but its template file could not be copied: ${uploadError.message}`);
+      }
+
+      const registered = await registerDocumentVersionAction(doc.id, {
+        storagePath,
+        fileName: template.file_name!,
+        mimeType: template.mime_type!,
+        fileSizeBytes: template.file_size_bytes!,
+      });
+      if (!registered.ok) {
+        return fail(`Document draft ${doc.id} was created, but its template version could not be registered: ${registered.error?.message ?? 'No version was returned.'}`);
       }
     }
 
@@ -1483,6 +1349,18 @@ export async function registerAttachmentAction(
     if (docError) return fail('That document no longer exists or is not accessible.');
     if (doc.author_id !== caller.id && !hasPermission(caller.profile, 'documents.configure')) {
       return fail('Only the author or an administrator can add attachments to this document.');
+    }
+
+    const admin = createAdminClient();
+    const { data: file, error: downloadError } = await admin.storage
+      .from('documents')
+      .download(v.storagePath);
+    if (downloadError || !file) return fail('The uploaded attachment could not be read from storage.');
+    if (
+      file.size !== v.fileSizeBytes ||
+      !dmsFileMatches(new Uint8Array(await file.arrayBuffer()), v.fileName, v.mimeType)
+    ) {
+      return fail('The attachment contents, extension, and declared MIME type must match an allowed PDF, JPG, or PNG file.');
     }
 
     const { data, error } = await supabase
@@ -1523,11 +1401,16 @@ export async function deleteAttachmentAction(id: string): Promise<ActionResult> 
       return fail('Only the uploader or an administrator can delete this attachment.');
     }
 
-    const admin = createAdminClient();
-    await admin.storage.from('documents').remove([attachment.storage_path]).catch(() => undefined);
-
     const { error } = await supabase.from('document_attachments').delete().eq('id', id);
     if (error) return fail(error.message);
+
+    const admin = createAdminClient();
+    const { error: storageError } = await admin.storage
+      .from('documents')
+      .remove([attachment.storage_path]);
+    if (storageError) {
+      return fail(`Attachment record was removed, but its Storage object could not be cleaned up: ${storageError.message}`);
+    }
 
     revalidatePath(`/documents/${attachment.document_id}`);
     return succeed(id);
@@ -1536,13 +1419,16 @@ export async function deleteAttachmentAction(id: string): Promise<ActionResult> 
   }
 }
 
-export async function getAttachmentUrlAction(id: string): Promise<DocumentUrlResult> {
+export async function getAttachmentUrlAction(
+  id: string,
+  download = false,
+): Promise<DocumentUrlResult> {
   try {
     await requireUser();
     const supabase = await createClient();
     const { data: attachment, error } = await supabase
       .from('document_attachments')
-      .select('storage_path')
+      .select('storage_path, file_name')
       .eq('id', id)
       .single();
     if (error || !attachment) {
@@ -1550,7 +1436,11 @@ export async function getAttachmentUrlAction(id: string): Promise<DocumentUrlRes
     }
     const { data, error: urlError } = await supabase.storage
       .from('documents')
-      .createSignedUrl(attachment.storage_path, 60);
+      .createSignedUrl(
+        attachment.storage_path,
+        60,
+        download ? { download: attachment.file_name } : undefined,
+      );
     if (urlError || !data?.signedUrl) {
       return { ok: false, error: { message: 'Could not open the attachment. Please try again.' } };
     }

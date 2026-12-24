@@ -1,5 +1,18 @@
 # Phase 1 Audit — Comprehensive Staff Profiles, Document Management, Approval & Digital Signatures
 
+> **Status update (2026-12-23):** This report is an earlier baseline. The
+> repository now includes migrations `00006_document_management_core.sql`
+> and `00007_document_signatures.sql`, plus DMS routes for document
+> creation, approvals, signing, profile verification, workflows and
+> authority configuration. Visual PDF signatures and SHA-256 version hashes
+> are implemented; they are not cryptographic PDF signatures. The current
+> slice additionally binds new signature records to the generated signed
+> PDF version and checks uploaded PDF/JPEG/PNG signatures, names and sizes
+> server-side. Historical signature rows are not migrated or rewritten.
+> Office conversion, drag-and-drop signature placement, general uploaded-
+> file verification, certificate-based signing and mobile signing remain
+> incomplete. Hosted migration status remains unverified from this workspace.
+
 **Status: AUDIT ONLY.** No code, schema, or hosted-database changes were made
 for this report. Sources: codebase inspection (migrations 00001–00005, web/
 mobile apps, shared packages) cross-checked with read-only queries against
